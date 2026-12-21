@@ -19,10 +19,12 @@ Fortuna does not handle graphics, player accounts, wallets, balances, payments o
 - Games are written in JavaScript or TypeScript.
 - Use it as a library or run it as your own server for other languages.
 - The core knows nothing about any specific game.
-- Randomness comes from a pluggable async function.
+- Randomness comes from a pluggable async function. It gives one seed per round so game code doesn't need `await`.
+- Every round is multiplayer underneath. Single player is a table of one.
 - Money is stored in the smallest unit of each currency. We round but we don't convert.
 - There is no API for changing outcomes based on a player or profit.
 - Outcomes can be drawn live or picked from a weighted table. Both are fully supported.
+- The license is Apache 2.0.
 - We make certification easier. We don't promise compliance.
 
 ## Scale
@@ -98,7 +100,7 @@ The core package has no dependencies if we can manage it. It is the part that ge
 - Long runs as background jobs with progress
 - Forced scenarios, only inside the simulator
 - Dashboard to view games and run and compare simulations
-- First helpers for turns, phases and odds
+- First helpers for turns, phases, odds and single player games
 
 **Done when:** a developer can change the math and see the effect in the dashboard.
 
@@ -145,7 +147,4 @@ The core package has no dependencies if we can manage it. It is the part that ge
 
 ## Open questions
 
-- Should every round be multiplayer underneath, with single player as a table of one?
-- Should randomness be fetched before each step so game code doesn't need `await`?
 - Which other language gets the first client?
-- Which licence do we use?
