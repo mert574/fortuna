@@ -1,13 +1,9 @@
-import type { PlayerCall, PlayerId } from '@fortuna/core'
+import type { PlayerId } from '@fortuna/core'
 import { isHandOver, isStreetDone, passTurn, startStreet } from '../kits/betting.ts'
 import { settle } from './settle.ts'
 import type { HoldemContext } from './types.ts'
 
 const FLOP_SIZE = 3
-
-export function isOnTurn(context: HoldemContext, { player }: PlayerCall): boolean {
-  return context.state.public.turn === player
-}
 
 export function afterMove(context: HoldemContext, player: PlayerId, move: string): void {
   const table = context.state.public

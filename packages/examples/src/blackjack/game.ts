@@ -103,5 +103,12 @@ export const blackjack = builder.define({
       }
       return { action: 'stand' }
     },
+    standOn12({ public: { hands, activeHandIndex } }) {
+      const cards = hands[activeHandIndex]?.cards ?? []
+      if (blackjackTotal(cards) < 12) {
+        return { action: 'hit' }
+      }
+      return { action: 'stand' }
+    },
   },
 })

@@ -1,4 +1,4 @@
-import { gameBuilder, hundredths, type PlayerId } from '@fortuna/core'
+import { gameBuilder, hundredths, inPhase, type PlayerId } from '@fortuna/core'
 import { z } from 'zod'
 import { multiplierAt, timeToReach } from './curve.ts'
 import type { BetInput, CrashContext, CrashTypes } from './types.ts'
@@ -56,8 +56,7 @@ export const crash = builder.define({
         autoCashOutHundredths: z.int().min(MIN_CASH_OUT).optional(),
       }),
       isAllowed(context, { player }) {
-        const isBettingOpen = context.state.public.phase === 'betting'
-        return isBettingOpen && !context.state.public.bets[player]
+        return inPhase('betting')(context) && !context.state.public.bets[player]
       },
       extraStake: (_context, { input }) => input.amount,
       run(context, { player, input }) {
@@ -86,7 +85,7 @@ export const crash = builder.define({
       },
     }),
     cashOut: builder.action({
-      isAllowed: (context) => context.state.public.phase === 'flying',
+      isAllowed: inPhase('flying'),
       run(context, { player }) {
         const elapsedMs = context.now - context.state.public.launchedAt
         cashOut(context, player, multiplierAt(elapsedMs))

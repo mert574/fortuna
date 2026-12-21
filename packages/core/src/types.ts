@@ -17,6 +17,8 @@ export interface Rng {
   /** Returns an index, chosen in proportion to the whole number weights. */
   pickWeighted(weights: readonly number[]): number
   shuffle<Item>(items: readonly Item[]): Item[]
+  /** Picks without replacement. The order of the picks carries no meaning. */
+  choose<Item>(items: readonly Item[], count: number): Item[]
 }
 
 export interface PlayerLimits {
@@ -122,6 +124,8 @@ export interface Game<Types extends GameTypes> {
   players: PlayerLimits
   math: Types['math']
   input?: Schema<Types['input']>
+  /** A valid input, used to prefill simulations. */
+  exampleInput?: Types['input']
   modes: Record<string, BetMode>
   initialState(context: SetupContext<Types>): RoundState<Types>
   openingStakes?(context: Context<Types>): Record<PlayerId, MinorUnits>
@@ -410,4 +414,39 @@ export interface SeedPair extends FairSeeds {
 export interface QueuedCall {
   call: PendingCall
   claimedUntil: number
+}
+
+export interface SimulationRequest {
+  mode: string
+  input: unknown
+  bet: MinorUnits
+  rng: Rng
+  /** Needed for games with actions. */
+  strategy?: string | undefined
+  /** Keeps the events of the round. Off by default because it is slow. */
+  trace?: boolean
+}
+
+export interface SimulatedMove extends Move {
+  events: GameEvent[]
+}
+
+export interface SimulatedRound {
+  staked: MinorUnits
+  paid: MinorUnits
+  reachedMaxWin: boolean
+  moves: SimulatedMove[]
+  snapshot: Snapshot
+}
+
+export interface SurvivalOdds {
+  total: number
+  bad: number
+  picks: number
+}
+
+export interface Turns {
+  order: readonly PlayerId[]
+  current: PlayerId
+  isOut?: (player: PlayerId) => boolean
 }

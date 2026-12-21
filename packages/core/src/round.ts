@@ -137,6 +137,7 @@ const NO_RANDOMNESS: Rng = {
   intBelow: refuseRandomness,
   pickWeighted: refuseRandomness,
   shuffle: refuseRandomness,
+  choose: refuseRandomness,
 }
 
 function refuseRandomness(): never {
@@ -161,7 +162,13 @@ function run(
   return { snapshot, events, payouts }
 }
 
-function createContext(game: AnyGame, snapshot: Snapshot, now: number, rng: Rng) {
+export function createContext(
+  game: AnyGame,
+  snapshot: Snapshot,
+  now: number,
+  rng: Rng,
+  keepsEvents = true,
+) {
   const events: GameEvent[] = []
   const payouts: Amounts = {}
 
@@ -214,6 +221,9 @@ function createContext(game: AnyGame, snapshot: Snapshot, now: number, rng: Rng)
       snapshot.rake += amount
     },
     emit(name, data, options) {
+      if (!keepsEvents) {
+        return
+      }
       // Copied so later changes to state don't rewrite past events.
       const event: GameEvent = { name, data: clone(data) }
       if (options) {
@@ -236,13 +246,13 @@ function createContext(game: AnyGame, snapshot: Snapshot, now: number, rng: Rng)
   return { context, events, payouts }
 }
 
-function addStakes(snapshot: Snapshot, stakes: Amounts): void {
+export function addStakes(snapshot: Snapshot, stakes: Amounts): void {
   for (const [player, amount] of Object.entries(stakes)) {
     snapshot.staked[player] = (snapshot.staked[player] ?? 0n) + amount
   }
 }
 
-function parse(schema: Schema<unknown> | undefined, value: unknown): unknown {
+export function parse(schema: Schema<unknown> | undefined, value: unknown): unknown {
   if (!schema) {
     if (value !== undefined && value !== null) {
       throw new FortunaError('invalid-request', 'This takes no input')

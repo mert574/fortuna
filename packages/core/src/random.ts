@@ -4,16 +4,9 @@ import type { Rng } from './types.ts'
 const WORD_RANGE = 2 ** 32
 const WORDS_PER_BLOCK = 8
 
-export class SeededRng implements Rng {
-  position: number
-  readonly #seed: Buffer
-  #block: Buffer | undefined
-  #blockIndex = -1
-
-  constructor(seedHex: string, position = 0) {
-    this.#seed = Buffer.from(seedHex, 'hex')
-    this.position = position
-  }
+/** Turns random 32 bit words into unbiased game results. */
+export abstract class WordRng implements Rng {
+  protected abstract nextWord(): number
 
   intBelow(maxExclusive: number): number {
     const isValid = Number.isInteger(maxExclusive) && maxExclusive > 0 && maxExclusive <= WORD_RANGE
@@ -22,9 +15,9 @@ export class SeededRng implements Rng {
     }
     // Rejecting the uneven tail keeps every result equally likely.
     const limit = WORD_RANGE - (WORD_RANGE % maxExclusive)
-    let word = this.#nextWord()
+    let word = this.nextWord()
     while (word >= limit) {
-      word = this.#nextWord()
+      word = this.nextWord()
     }
     return word % maxExclusive
   }
@@ -52,7 +45,38 @@ export class SeededRng implements Rng {
     return shuffled
   }
 
-  #nextWord(): number {
+  choose<Item>(items: readonly Item[], count: number): Item[] {
+    const isValid = Number.isInteger(count) && count >= 0 && count <= items.length
+    if (!isValid) {
+      throw new RangeError(`choose needs a count from 0 to ${items.length}, got ${count}`)
+    }
+    const indexes = items.map((_, index) => index)
+    for (let taken = 0; taken < count; taken++) {
+      const pick = taken + this.intBelow(indexes.length - taken)
+      const held = indexes[taken] as number
+      indexes[taken] = indexes[pick] as number
+      indexes[pick] = held
+    }
+    return indexes
+      .slice(0, count)
+      .toSorted((left, right) => left - right)
+      .map((index) => items[index] as Item)
+  }
+}
+
+export class SeededRng extends WordRng {
+  position: number
+  readonly #seed: Buffer
+  #block: Buffer | undefined
+  #blockIndex = -1
+
+  constructor(seedHex: string, position = 0) {
+    super()
+    this.#seed = Buffer.from(seedHex, 'hex')
+    this.position = position
+  }
+
+  protected nextWord(): number {
     const blockIndex = Math.floor(this.position / WORDS_PER_BLOCK)
     if (this.#block === undefined || blockIndex !== this.#blockIndex) {
       this.#block = createHmac('sha256', this.#seed).update(String(blockIndex)).digest()

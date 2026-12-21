@@ -1,8 +1,8 @@
-import { gameBuilder } from '@fortuna/core'
+import { gameBuilder, onTurn } from '@fortuna/core'
 import { z } from 'zod'
 import { addBet, amountToCall, check, fold, openTable, postBlinds } from '../kits/betting.ts'
 import { shoe } from '../kits/cards.ts'
-import { afterMove, isOnTurn } from './turns.ts'
+import { afterMove } from './turns.ts'
 import type { HoldemTypes, RaiseInput } from './types.ts'
 
 const builder = gameBuilder<HoldemTypes>()
@@ -35,7 +35,7 @@ export const holdem = builder.define({
 
   actions: {
     fold: builder.action({
-      isAllowed: isOnTurn,
+      isAllowed: onTurn,
       run(context, { player }) {
         fold(context.state.public, player)
         afterMove(context, player, 'fold')
@@ -44,7 +44,7 @@ export const holdem = builder.define({
     check: builder.action({
       isAllowed(context, call) {
         const owesNothing = amountToCall(context.state.public, call.player) === 0n
-        return isOnTurn(context, call) && owesNothing
+        return onTurn(context, call) && owesNothing
       },
       run(context, { player }) {
         check(context.state.public, player)
@@ -54,7 +54,7 @@ export const holdem = builder.define({
     call: builder.action({
       isAllowed(context, call) {
         const owesChips = amountToCall(context.state.public, call.player) > 0n
-        return isOnTurn(context, call) && owesChips
+        return onTurn(context, call) && owesChips
       },
       extraStake: (context, { player }) => amountToCall(context.state.public, player),
       run(context, { player }) {
@@ -64,7 +64,7 @@ export const holdem = builder.define({
     }),
     raise: builder.action<RaiseInput>({
       input: z.object({ amount: z.bigint().positive() }),
-      isAllowed: isOnTurn,
+      isAllowed: onTurn,
       extraStake: (_context, { input }) => input.amount,
       run(context, { player, input }) {
         addBet(context.state.public, player, input.amount)

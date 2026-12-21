@@ -90,11 +90,37 @@ migration history. On Postgres the tables also live in their own `fortuna` schem
 Everything about a round is keyed by `roundId`, so tables can be partitioned by it. Nothing needs
 a transaction across rounds.
 
+## Simulation
+
+The simulator plays rounds with the same game code but without storage, a wallet or state copies.
+It uses a faster generator than real rounds. The mapping from random words to results is the same.
+
+- Payouts and stakes are measured in multiples of the base bet. RTP is total paid over total staked.
+- Error margins are 95% intervals. With rare big wins the real error can be larger than shown.
+- Exact calculation walks every possible draw. Use `rng.choose` when the order of picks doesn't
+  matter, so there are fewer paths to walk.
+- Forced draws replace the first results of `rng.intBelow`. Only the simulator has them.
+- Every run uses new worker threads, so it always reads the current game code.
+
+## Dashboard
+
+Point it at a module that exports `games`. It only listens on the local machine and has no login.
+
+```
+node packages/dashboard/src/server/cli.ts path/to/games.ts
+```
+
+`pnpm dashboard` builds it and opens the example games. It needs Node 24 or newer to read
+TypeScript files directly.
+
 ## Not settled yet
 
 - An open round has no expiry or way to cancel it. After a game update it can't be finished.
 - `isAllowed` doesn't see the input, so input can only be rejected in `run`.
-- There are no database migrations. Add them before anyone stores real data.
+- Exact calculation can't handle games that shuffle a deck, such as blackjack.
+- The simulator only plays single player games.
+- The dashboard keeps runs in memory. They are gone after a restart.
+- A strategy can't see the round input, such as the mine count.
 - Max win is based on the bet a round starts with. Crash takes bets later, so this needs work
   in phase 5, along with letting players join a running round.
 - The poker sketch doesn't check raise sizes or reveal hands at showdown.

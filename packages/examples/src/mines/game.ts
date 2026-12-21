@@ -1,4 +1,12 @@
-import { FortunaError, gameBuilder, percent, type PlayerId, type Ratio, ratio } from '@fortuna/core'
+import {
+  FortunaError,
+  gameBuilder,
+  payoutForChance,
+  percent,
+  type PlayerId,
+  type Ratio,
+  survivalChance,
+} from '@fortuna/core'
 import { z } from 'zod'
 import type { MinesContext, MinesTypes, OpenInput, SurvivedPicks } from './types.ts'
 
@@ -7,11 +15,8 @@ const TILE_COUNT = 25
 const MAX_WIN = 10_000
 
 function fairMultiplier({ tileCount, mineCount, pickCount, rtpPercent }: SurvivedPicks): Ratio {
-  let multiplier = percent(rtpPercent)
-  for (let pick = 0; pick < pickCount; pick++) {
-    multiplier = multiplier.times(ratio(tileCount - pick, tileCount - mineCount - pick))
-  }
-  return multiplier
+  const chance = survivalChance({ total: tileCount, bad: mineCount, picks: pickCount })
+  return payoutForChance(percent(rtpPercent), chance)
 }
 
 function currentMultiplier(context: MinesContext): Ratio {
@@ -49,12 +54,13 @@ export const mines = builder.define({
       .min(1)
       .max(TILE_COUNT - 1),
   }),
+  exampleInput: { mineCount: 3 },
   modes: { main: { costMultiplier: 1, targetRtp: 0.99, maxWinMultiplier: MAX_WIN } },
   initialState: () => ({ public: { openedTiles: [] }, secret: { mineTiles: [] }, private: {} }),
 
   start(context) {
     const tiles = Array.from({ length: context.math.tileCount }, (_, index) => index)
-    context.state.secret.mineTiles = context.rng.shuffle(tiles).slice(0, context.input.mineCount)
+    context.state.secret.mineTiles = context.rng.choose(tiles, context.input.mineCount)
   },
 
   actions: {
@@ -90,6 +96,12 @@ export const mines = builder.define({
   },
 
   strategies: {
+    openOneTile({ public: { openedTiles } }) {
+      if (openedTiles.length < 1) {
+        return { action: 'open', input: { tile: 0 } }
+      }
+      return { action: 'cashOut' }
+    },
     openThreeTiles({ public: { openedTiles } }) {
       if (openedTiles.length < 3) {
         return { action: 'open', input: { tile: openedTiles.length } }
