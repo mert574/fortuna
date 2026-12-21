@@ -1,7 +1,8 @@
 # Fortuna
 
-An open source TypeScript framework for iGaming developers. You write the rules and the math of
-your game. Fortuna runs the rounds and gives you the tools around them.
+Fortuna is a game logic engine for iGaming. You write the rules and the math of your game in
+TypeScript. Fortuna runs the rounds, draws the random numbers, keeps the records and lets you
+simulate the math before real players see it.
 
 It's in early development. Nothing is published to npm yet.
 
