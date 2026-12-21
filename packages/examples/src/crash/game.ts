@@ -1,4 +1,4 @@
-import { gameBuilder, type PlayerId } from '@fortuna/core'
+import { gameBuilder, hundredths, type PlayerId } from '@fortuna/core'
 import { z } from 'zod'
 import { multiplierAt, timeToReach } from './curve.ts'
 import type { BetInput, CrashContext, CrashTypes } from './types.ts'
@@ -27,7 +27,7 @@ function cashOut(context: CrashContext, player: PlayerId, atHundredths: number):
     return
   }
   bet.isPaid = true
-  context.pay(player, bet.amount, [BigInt(atHundredths), 100n])
+  context.pay(player, bet.amount, hundredths(atHundredths))
   context.emit('cashOut', { player, atHundredths })
 }
 

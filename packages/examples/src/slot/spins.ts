@@ -1,4 +1,4 @@
-import type { PlayerId } from '@fortuna/core'
+import { hundredths, type PlayerId, ratio } from '@fortuna/core'
 import { cascade, evaluateWays, spin } from '../kits/reels.ts'
 import type { Board } from '../kits/types.ts'
 import type { SlotContext, TumbleOptions, TumbleResult } from './types.ts'
@@ -18,7 +18,7 @@ export function tumble(context: SlotContext, options: TumbleOptions): TumbleResu
 
   let win = evaluateWays(board, context.math.paytable)
   while (win.totalHundredths > 0n && !context.reachedMaxWin(player)) {
-    const payout = [win.totalHundredths * BigInt(multiplier), 100n] as const
+    const payout = hundredths(win.totalHundredths).times(ratio(multiplier))
     context.pay(player, context.baseBet(player), payout)
     board = cascade(board, win, strips)
     context.emit('cascade', { board, win, multiplier })

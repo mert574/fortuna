@@ -1,3 +1,5 @@
+import type { Context } from '@fortuna/core'
+
 export interface MinesMath {
   tileCount: number
   rtpPercent: number
@@ -52,3 +54,5 @@ export interface SurvivedPicks {
   pickCount: number
   rtpPercent: number
 }
+
+export type MinesContext = Context<MinesTypes>

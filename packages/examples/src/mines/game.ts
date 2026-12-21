@@ -1,18 +1,41 @@
-import { gameBuilder, type Ratio } from '@fortuna/core'
+import { FortunaError, gameBuilder, percent, type PlayerId, type Ratio, ratio } from '@fortuna/core'
 import { z } from 'zod'
-import type { MinesTypes, OpenInput, SurvivedPicks } from './types.ts'
+import type { MinesContext, MinesTypes, OpenInput, SurvivedPicks } from './types.ts'
 
 const builder = gameBuilder<MinesTypes>()
 const TILE_COUNT = 25
+const MAX_WIN = 10_000
 
 function fairMultiplier({ tileCount, mineCount, pickCount, rtpPercent }: SurvivedPicks): Ratio {
-  let numerator = BigInt(rtpPercent)
-  let denominator = 100n
+  let multiplier = percent(rtpPercent)
   for (let pick = 0; pick < pickCount; pick++) {
-    numerator *= BigInt(tileCount - pick)
-    denominator *= BigInt(tileCount - mineCount - pick)
+    multiplier = multiplier.times(ratio(tileCount - pick, tileCount - mineCount - pick))
   }
-  return [numerator, denominator]
+  return multiplier
+}
+
+function currentMultiplier(context: MinesContext): Ratio {
+  return fairMultiplier({
+    tileCount: context.math.tileCount,
+    mineCount: context.input.mineCount,
+    pickCount: context.state.public.openedTiles.length,
+    rtpPercent: context.math.rtpPercent,
+  })
+}
+
+// True when opening another tile could only lose.
+function hasNothingLeftToWin(context: MinesContext): boolean {
+  const safeTiles = context.math.tileCount - context.input.mineCount
+  const openedAll = context.state.public.openedTiles.length === safeTiles
+  const multiplier = currentMultiplier(context)
+  const reachedCap = multiplier.numerator >= BigInt(MAX_WIN) * multiplier.denominator
+  return openedAll || reachedCap
+}
+
+function cashOut(context: MinesContext, player: PlayerId): void {
+  context.pay(player, context.baseBet(player), currentMultiplier(context))
+  context.emit('cashOut', { openedCount: context.state.public.openedTiles.length })
+  context.end()
 }
 
 export const mines = builder.define({
@@ -26,7 +49,7 @@ export const mines = builder.define({
       .min(1)
       .max(TILE_COUNT - 1),
   }),
-  modes: { main: { costMultiplier: 1, targetRtp: 0.99, maxWinMultiplier: 10_000 } },
+  modes: { main: { costMultiplier: 1, targetRtp: 0.99, maxWinMultiplier: MAX_WIN } },
   initialState: () => ({ public: { openedTiles: [] }, secret: { mineTiles: [] }, private: {} }),
 
   start(context) {
@@ -42,11 +65,11 @@ export const mines = builder.define({
           .min(0)
           .max(TILE_COUNT - 1),
       }),
-      run(context, { input }) {
+      run(context, { player, input }) {
         const { openedTiles } = context.state.public
         const { mineTiles } = context.state.secret
         if (openedTiles.includes(input.tile)) {
-          return
+          throw new FortunaError('invalid-request', 'That tile is already open')
         }
         if (mineTiles.includes(input.tile)) {
           context.emit('bust', { mineTiles })
@@ -55,22 +78,14 @@ export const mines = builder.define({
         }
         openedTiles.push(input.tile)
         context.emit('safe', { tile: input.tile })
+        if (hasNothingLeftToWin(context)) {
+          cashOut(context, player)
+        }
       },
     }),
     cashOut: builder.action({
       isAllowed: (context) => context.state.public.openedTiles.length > 0,
-      run(context, { player }) {
-        const openedCount = context.state.public.openedTiles.length
-        const multiplier = fairMultiplier({
-          tileCount: context.math.tileCount,
-          mineCount: context.input.mineCount,
-          pickCount: openedCount,
-          rtpPercent: context.math.rtpPercent,
-        })
-        context.pay(player, context.baseBet(player), multiplier)
-        context.emit('cashOut', { openedCount })
-        context.end()
-      },
+      run: (context, { player }) => cashOut(context, player),
     }),
   },
 

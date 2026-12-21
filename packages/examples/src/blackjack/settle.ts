@@ -1,12 +1,12 @@
-import type { PlayerId, Ratio } from '@fortuna/core'
+import { type PlayerId, type Ratio, ratio } from '@fortuna/core'
 import { blackjackTotal, isBlackjack } from '../kits/cards.ts'
 import { drawCard } from './hands.ts'
 import type { BlackjackContext, DealerResult, Hand } from './types.ts'
 
-const BLACKJACK_PAYS: Ratio = [5n, 2n]
-const WIN_PAYS: Ratio = [2n, 1n]
-const PUSH_PAYS: Ratio = [1n, 1n]
-const LOSS_PAYS: Ratio = [0n, 1n]
+const BLACKJACK_PAYS = ratio(5, 2)
+const WIN_PAYS = ratio(2)
+const PUSH_PAYS = ratio(1)
+const LOSS_PAYS = ratio(0)
 
 export function settle(context: BlackjackContext, player: PlayerId): void {
   const { hands } = context.state.public

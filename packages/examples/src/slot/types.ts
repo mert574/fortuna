@@ -11,6 +11,7 @@ export interface SlotMath {
   paytable: Paytable
   freeSpinAwards: Record<number, number>
   retriggerSpins: number
+  bonusBuySpins: number
 }
 
 export interface SlotPublic {

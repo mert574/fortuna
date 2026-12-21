@@ -25,16 +25,36 @@ and would need a change here.
 
 ## Applying a step
 
-1. Load the round. Reject a repeated `requestId` and return the earlier result.
+1. Load the round. A repeated `requestId` returns the earlier result.
 2. Check `isAllowed` and the input schema.
-3. If there is a stake, save the intent and then call `wallet.debit`.
-4. Run the action on a copy of the state. If it throws, nothing is kept and the stake is refunded.
-5. Commit the record, the step, the timers and the pending credits in one transaction.
-6. Send events and run the outbox. Wallet calls are retried with the same `txId`.
+3. If there is a stake, save an intent and then call `wallet.debit`.
+4. Run the action on a copy of the state. If it throws, nothing is kept.
+5. Commit the record, the step and the pending credits in one transaction. The commit uses up the
+   intent.
+6. Send the pending wallet calls. They are retried with the same `txId`.
 
-If an instance dies between 3 and 5, a recovery job finds the intent with no step and refunds it. It only picks up intents old enough that no step can still be running.
+A retry must be the same request. A `requestId` reused for something else is rejected.
+
+The wallet must reject a debit whose `txId` it has already refunded, because a slow debit can
+arrive after its refund.
+
+A stake that can't be committed is abandoned. That turns its intent into a pending refund, and its
+`txId` can never be used again. `engine.recover` does this for intents left behind by a crash.
 
 `txId` is built from the round, player and request so it never changes on retry.
+
+## Provably fair
+
+Before betting the player can see the hash of the current server seed and of the next one. Each
+round seed is made from the server seed, the client seed and a nonce. Rotating reveals the current
+server seed, moves to the next one and applies the player's new client seed. It is refused while a
+round using the seed is open, because the seed would give away hidden state.
+
+The first pair uses a default client seed, so a player should rotate once before betting. To check
+a round, pass the verifier the hash and client seed the player saw.
+
+Replay proves a record follows the rules. It can't prove the bets and inputs are the ones the
+player sent. That needs receipts kept outside the record.
 
 ## Several instances
 
@@ -54,22 +74,31 @@ after its batch is saved.
 
 ## Storage
 
+Fortuna can share the developer's database. Every table starts with `fortuna_`, including its
+migration history. On Postgres the tables also live in their own `fortuna` schema.
+
 | Table | Key | Holds |
 |---|---|---|
-| rounds | roundId | record, revision, status, snapshot |
-| steps | roundId, revision | action, player, input, time |
-| intents | txId | stakes debited but not yet committed |
-| outbox | txId | credits and refunds still to send |
-| leases | roundId | owner, token, expiry |
-| timers | roundId, action, player | due time |
+| fortuna_rounds | roundId | record, revision, status, snapshot |
+| fortuna_steps | roundId, revision | action, player, input, time |
+| fortuna_intents | txId | stakes debited but not yet committed, or abandoned |
+| fortuna_outbox | txId | credits and refunds still to send |
+| fortuna_fair_seeds | player | server seed, client seed, nonce |
+| fortuna_leases | roundId | owner, token, expiry |
+| fortuna_timers | roundId, action, player | due time |
 
 Everything about a round is keyed by `roundId`, so tables can be partitioned by it. Nothing needs
 a transaction across rounds.
 
 ## Not settled yet
 
-- Provably fair needs a counter per player. It should live with the player's seed so it isn't a
-  global counter.
+- An open round has no expiry or way to cancel it. After a game update it can't be finished.
+- `isAllowed` doesn't see the input, so input can only be rejected in `run`.
+- There are no database migrations. Add them before anyone stores real data.
+- Max win is based on the bet a round starts with. Crash takes bets later, so this needs work
+  in phase 5, along with letting players join a running round.
+- The poker sketch doesn't check raise sizes or reveal hands at showdown.
+- Timers, leases and round ownership are not built yet. They come in phase 5.
 - Crash keeps all bets in one state object. That may be slow to snapshot with thousands of
   players. Measure it in phase 5.
 - Table mode only fits games without actions. The engine should refuse it otherwise.

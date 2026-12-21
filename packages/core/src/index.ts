@@ -1,5 +1,11 @@
+export * from './codec.ts'
 export * from './define.ts'
+export * from './engine.ts'
+export * from './errors.ts'
+export * from './memory.ts'
 export * from './players.ts'
+export * from './ratio.ts'
+export { replay, verifyFairRound } from './replay.ts'
+export { mathHash } from './round.ts'
+export { localSource, provablyFairSource, sha256 } from './sources.ts'
 export type * from './types.ts'
-
-export const name = 'fortuna'

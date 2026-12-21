@@ -1,4 +1,4 @@
-import { gameBuilder, solePlayer } from '@fortuna/core'
+import { gameBuilder, percent, ratio, solePlayer } from '@fortuna/core'
 import { z } from 'zod'
 import type { DiceTypes } from './types.ts'
 
@@ -22,7 +22,9 @@ export const dice = builder.define({
     context.emit('roll', { roll, won })
 
     if (won) {
-      const multiplier = [BigInt(context.math.rtpPercent), BigInt(context.input.rollUnder)] as const
+      const multiplier = percent(context.math.rtpPercent).times(
+        ratio(SIDES, context.input.rollUnder),
+      )
       context.pay(player, context.baseBet(player), multiplier)
     }
     context.end()

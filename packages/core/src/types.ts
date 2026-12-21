@@ -1,6 +1,7 @@
+import type { Ratio } from './ratio.ts'
+
 export type PlayerId = string
 export type MinorUnits = bigint
-export type Ratio = readonly [numerator: bigint, denominator: bigint]
 
 export interface GameTypes {
   math: unknown
@@ -13,6 +14,8 @@ export interface GameTypes {
 
 export interface Rng {
   intBelow(maxExclusive: number): number
+  /** Returns an index, chosen in proportion to the whole number weights. */
+  pickWeighted(weights: readonly number[]): number
   shuffle<Item>(items: readonly Item[]): Item[]
 }
 
@@ -133,7 +136,14 @@ export interface RandomRequest {
   players: readonly PlayerId[]
 }
 
-export type RandomSource = (request: RandomRequest) => Promise<Uint8Array>
+export type Proof = Record<string, string | number>
+
+export interface RandomSeed {
+  seed: Uint8Array
+  proof?: Proof
+}
+
+export type RandomSource = (request: RandomRequest) => Promise<RandomSeed>
 
 export interface Transaction {
   txId: string
@@ -145,11 +155,44 @@ export interface Transaction {
 
 export type DebitResult = 'ok' | 'rejected'
 
-/** Every method must be safe to repeat with the same txId. */
+/**
+ * Every method must be safe to repeat with the same txId.
+ * Refunding a debit that hasn't happened moves no money, and that txId must be rejected afterwards.
+ */
 export interface Wallet {
   debit(transaction: Transaction): Promise<DebitResult>
   credit(transaction: Transaction): Promise<void>
   refund(transaction: Transaction): Promise<void>
+}
+
+export interface GameEvent {
+  name: string
+  data: unknown
+  to?: PlayerId
+}
+
+export type Amounts = Record<PlayerId, MinorUnits>
+
+export type RoundStatus = 'open' | 'ended'
+
+export interface RoundSetup {
+  roundId: string
+  players: PlayerId[]
+  mode: string
+  input: unknown
+  bets: Amounts
+  currency: string
+}
+
+export interface Snapshot extends RoundSetup {
+  state: RoundState<GameTypes>
+  staked: Amounts
+  paid: Amounts
+  rake: MinorUnits
+  tags: string[]
+  seed: string
+  randomPosition: number
+  status: RoundStatus
 }
 
 export interface RoundRecord {
@@ -158,8 +201,9 @@ export interface RoundRecord {
   gameVersion: number
   mathHash: string
   revision: number
-  status: 'open' | 'ended'
-  snapshot?: string
+  status: RoundStatus
+  proof?: Proof
+  snapshot: Snapshot
 }
 
 export interface Step {
@@ -170,31 +214,200 @@ export interface Step {
   player: PlayerId
   input: unknown
   now: number
+  events: GameEvent[]
+  payouts: Amounts
+  /** Tells a retry apart from a different request with the same requestId. */
+  fingerprint: string
 }
 
-export interface OutboxEntry {
+export interface PendingCall {
   kind: 'credit' | 'refund'
   transaction: Transaction
+}
+
+export interface Intent {
+  transaction: Transaction
+  requestId: string
+  fingerprint: string
+  createdAt: number
 }
 
 export interface Commit {
   record: RoundRecord
   step: Step
-  outbox: readonly OutboxEntry[]
-  ownerToken?: bigint
+  credits: readonly Transaction[]
+  intentTxIds: readonly string[]
+  /** Until then only the committing instance sends the credits. */
+  claimCreditsUntil: number
 }
 
-export type CommitResult = 'ok' | 'conflict' | 'duplicate'
-
-export interface LeaseRequest {
-  roundId: string
-  instanceId: string
-  durationMs: number
+export interface CallClaim {
+  now: number
+  until: number
+  limit: number
 }
+
+export type CommitResult = 'ok' | 'conflict' | 'duplicate' | 'abandoned' | 'seed-rotated'
+
+export type IntentResult = 'ok' | 'abandoned' | 'duplicate' | 'mismatch'
 
 export interface Storage {
   load(roundId: string): Promise<RoundRecord | undefined>
-  steps(roundId: string, afterRevision: number): Promise<Step[]>
+  steps(roundId: string): Promise<Step[]>
+  findStep(roundId: string, requestId: string): Promise<Step | undefined>
+  /** Saves everything in one transaction or nothing. */
   commit(change: Commit): Promise<CommitResult>
-  lease(request: LeaseRequest): Promise<bigint | undefined>
+  saveIntent(intent: Intent): Promise<IntentResult>
+  /**
+   * Turns an uncommitted intent into a pending refund. Its txId can never commit after this.
+   * Returns the refund if this call queued it.
+   */
+  abandonIntent(txId: string, claimedUntil: number): Promise<PendingCall | undefined>
+  intentsOlderThan(time: number, limit: number): Promise<Intent[]>
+  /** Forgets abandoned intents that are old and already refunded. */
+  purgeAbandoned(createdBefore: number): Promise<void>
+  /** Hands out unclaimed calls so two instances don't send the same one. */
+  claimCalls(claim: CallClaim): Promise<PendingCall[]>
+  markSent(call: PendingCall): Promise<void>
+}
+
+export interface EngineOptions {
+  games: readonly AnyGame[]
+  storage: Storage
+  wallet: Wallet
+  random: RandomSource
+  clock?: () => number
+  abandonedRetentionMs?: number
+}
+
+export type AnyGame = Game<any>
+
+export interface StartRequest {
+  gameId: string
+  requestId: string
+  bets: Amounts
+  currency: string
+  mode?: string
+  input?: unknown
+}
+
+export interface ActRequest {
+  roundId: string
+  requestId: string
+  player: PlayerId
+  action: string
+  input?: unknown
+}
+
+export interface RoundView {
+  roundId: string
+  revision: number
+  status: RoundStatus
+  public: unknown
+  private: unknown
+  events: GameEvent[]
+  payouts: Amounts
+  proof?: Proof
+}
+
+export interface Engine {
+  start(request: StartRequest): Promise<RoundView>
+  act(request: ActRequest): Promise<RoundView>
+  view(roundId: string, player: PlayerId): Promise<RoundView>
+  recover(olderThanMs: number): Promise<void>
+}
+
+export interface StepRequest {
+  action: string
+  player: PlayerId
+  input: unknown
+  now: number
+}
+
+export interface Applied {
+  snapshot: Snapshot
+  events: GameEvent[]
+  payouts: Amounts
+}
+
+export interface Replayable {
+  game: AnyGame
+  record: RoundRecord
+  steps: readonly Step[]
+  seed: string
+}
+
+export type Verification = { valid: true } | { valid: false; reason: string }
+
+export interface FairSeeds {
+  serverSeed: string
+  clientSeed: string
+  nonce: number
+}
+
+export interface SeedCommitment {
+  serverSeedHash: string
+  /** Fixed before the player picks the next client seed. */
+  nextServerSeedHash: string
+  clientSeed: string
+  nonce: number
+}
+
+export interface PlayerCommitment {
+  serverSeedHash: string
+  clientSeed: string
+}
+
+export interface Rotation {
+  revealedServerSeed: string
+  next: SeedCommitment
+}
+
+export interface FairSeedStore {
+  /** Returns the seeds to use and increases the nonce in one step. */
+  takeNonce(player: PlayerId): Promise<FairSeeds>
+  /** What the player can see before betting. */
+  commitment(player: PlayerId): Promise<SeedCommitment>
+  /** Refused while a round using the current server seed is open. */
+  rotate(player: PlayerId, clientSeed: string): Promise<Rotation | 'round-open'>
+}
+
+export type FairStorage = Storage & FairSeedStore
+
+export type ErrorCode =
+  | 'unknown-game'
+  | 'unknown-round'
+  | 'invalid-request'
+  | 'not-allowed'
+  | 'debit-rejected'
+  | 'conflict'
+  | 'unsupported'
+
+export interface ValidationResult {
+  value?: unknown
+  issues?: readonly unknown[]
+}
+
+export interface StepContext {
+  roundId: string
+  requestId: string
+  currency: string
+}
+
+export interface MemoryWallet extends Wallet {
+  balance(player: PlayerId): MinorUnits
+}
+
+export interface RequestIdentity {
+  requestId: string
+  fingerprint: string
+}
+
+export interface SeedPair extends FairSeeds {
+  nextServerSeed: string
+}
+
+export interface QueuedCall {
+  call: PendingCall
+  claimedUntil: number
 }

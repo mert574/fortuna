@@ -1,5 +1,40 @@
 {
   "rules": {
     "no-nested-ternary": "error"
-  }
+  },
+  "overrides": [
+    {
+      "files": ["packages/examples/src/**"],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          "Date",
+          "performance",
+          "crypto",
+          "setTimeout",
+          "setInterval",
+          "fetch",
+          "process"
+        ],
+        "no-restricted-properties": [
+          "error",
+          { "object": "Math", "property": "random", "message": "Use context.rng" }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "node:crypto", "message": "Use context.rng" },
+              { "name": "crypto", "message": "Use context.rng" },
+              {
+                "name": "es-toolkit",
+                "importNames": ["shuffle", "sample", "sampleSize", "random", "randomInt"],
+                "message": "Use context.rng"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }

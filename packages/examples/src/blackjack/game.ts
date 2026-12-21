@@ -10,6 +10,15 @@ function finishHand(context: BlackjackContext, player: PlayerId): void {
   context.state.public.activeHandIndex++
   if (context.state.public.activeHandIndex === context.state.public.hands.length) {
     settle(context, player)
+    return
+  }
+  finishIfAlready21(context, player)
+}
+
+// A split hand can be dealt 21, which leaves nothing to decide.
+function finishIfAlready21(context: BlackjackContext, player: PlayerId): void {
+  if (blackjackTotal(activeHand(context).cards) === 21) {
+    finishHand(context, player)
   }
 }
 
@@ -69,17 +78,19 @@ export const blackjack = builder.define({
     }),
     split: builder.action({
       isAllowed(context) {
-        const [first, second] = activeHand(context).cards
+        const { cards } = activeHand(context)
+        const [first, second] = cards
         const hasNotSplit = context.state.public.hands.length === 1
-        return hasNotSplit && first?.rank === second?.rank
+        return hasNotSplit && cards.length === 2 && first?.rank === second?.rank
       },
       extraStake: (context, { player }) => context.baseBet(player),
-      run(context) {
+      run(context, { player }) {
         context.state.public.hands = activeHand(context).cards.map((card) => ({
           cards: [card, drawCard(context)],
           isDoubled: false,
         }))
         emitDeal(context)
+        finishIfAlready21(context, player)
       },
     }),
   },

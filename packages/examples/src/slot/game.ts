@@ -3,7 +3,7 @@ import { countScatters, playFreeSpins, tumble } from './spins.ts'
 import type { SlotTypes } from './types.ts'
 
 const builder = gameBuilder<SlotTypes>()
-const BONUS_BUY_SPINS = 10
+const MOST_SCATTERS_AWARDED = 5
 
 export const slot = builder.define({
   id: 'gems',
@@ -15,6 +15,7 @@ export const slot = builder.define({
     paytable: {},
     freeSpinAwards: { 3: 10, 4: 15, 5: 20 },
     retriggerSpins: 5,
+    bonusBuySpins: 10,
   },
   modes: {
     base: { costMultiplier: 1, targetRtp: 0.96, maxWinMultiplier: 5000 },
@@ -26,7 +27,7 @@ export const slot = builder.define({
     const player = solePlayer(context)
 
     if (context.mode === 'bonusBuy') {
-      playFreeSpins(context, player, BONUS_BUY_SPINS)
+      playFreeSpins(context, player, context.math.bonusBuySpins)
       context.end()
       return
     }
@@ -37,7 +38,8 @@ export const slot = builder.define({
       startMultiplier: 1,
       multiplierGrows: false,
     })
-    const awardedSpins = context.math.freeSpinAwards[countScatters(board)]
+    const awardedSpins =
+      context.math.freeSpinAwards[Math.min(countScatters(board), MOST_SCATTERS_AWARDED)]
     if (awardedSpins) {
       playFreeSpins(context, player, awardedSpins)
     }
