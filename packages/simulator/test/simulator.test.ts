@@ -5,6 +5,8 @@ import { afterAll, describe, expect, test } from 'vitest'
 import { blackjack } from '../../examples/src/blackjack/game.ts'
 import { dice } from '../../examples/src/dice/game.ts'
 import { mines } from '../../examples/src/mines/game.ts'
+import { roulette } from '../../examples/src/roulette/game.ts'
+import { slot } from '../../examples/src/slot/game.ts'
 import { createSimulator } from '../src/index.ts'
 import { calculateExact, playScenario, simulateChunk } from '../src/play.ts'
 import { FastRng } from '../src/rng.ts'
@@ -12,7 +14,7 @@ import { summarize } from '../src/tally.ts'
 import type { RunRequest } from '../src/types.ts'
 import { SeededRng } from '../../core/src/random.ts'
 
-const games = [dice, mines, blackjack]
+const games = [dice, mines, blackjack, roulette, slot]
 const modulePath = fileURLToPath(new URL('../../examples/src/dashboard.ts', import.meta.url))
 
 const diceRun: RunRequest = {
@@ -85,7 +87,7 @@ describe('exact', () => {
   test('finds the RTP of dice', () => {
     const stats = summarize(calculateExact(games, { ...diceRun, method: 'exact' }).tally, true)
 
-    expect(stats.rtp).toBeCloseTo(0.99, 6)
+    expect(stats.rtp).toBeCloseTo(0.9, 6)
     expect(stats.hitRate).toBeCloseTo(0.5, 6)
     expect(stats.rtpMargin).toBeUndefined()
   })
@@ -94,7 +96,16 @@ describe('exact', () => {
     const { tally } = calculateExact(games, minesRun(3))
 
     expect(tally.rounds).toBe(2300)
-    expect(summarize(tally, true).rtp).toBeCloseTo(0.99, 5)
+    expect(summarize(tally, true).rtp).toBeCloseTo(0.9, 5)
+  })
+
+  test.each(['red', 'black', 'green'])('finds the RTP of roulette on %s', (color) => {
+    const request = { method: 'exact', gameId: 'roulette', mode: 'main', input: { color } } as const
+
+    const { tally } = calculateExact(games, request)
+
+    expect(tally.rounds).toBe(1500)
+    expect(summarize(tally, true).rtp).toBeCloseTo(0.9, 5)
   })
 
   test('refuses games with too many outcomes', () => {
@@ -103,16 +114,16 @@ describe('exact', () => {
   })
 
   test('uses changed math', () => {
-    const request = { ...diceRun, method: 'exact' as const, mathJson: '{"rtpPercent":90}' }
+    const request = { ...diceRun, method: 'exact' as const, mathJson: '{"rtpPercent":80}' }
 
-    expect(summarize(calculateExact(games, request).tally, true).rtp).toBeCloseTo(0.9, 6)
+    expect(summarize(calculateExact(games, request).tally, true).rtp).toBeCloseTo(0.8, 6)
   })
 })
 
 test('simulated results are within the error margin of the exact ones', () => {
   const stats = summarize(simulateChunk(games, diceRun, 'fixed', 200_000).tally, false)
 
-  expect(Math.abs(stats.rtp - 0.99)).toBeLessThan(stats.rtpMargin! * 2)
+  expect(Math.abs(stats.rtp - 0.9)).toBeLessThan(stats.rtpMargin! * 2)
   expect(stats.rtpMargin).toBeLessThan(0.01)
 })
 
@@ -127,13 +138,29 @@ test('choose picks distinct items and keeps their order', () => {
   expect(chosen).toEqual([1, 2, 3, 4, 5])
 })
 
+test('every example game can draw its round', async () => {
+  const { visuals } = await import('../../examples/src/dashboard.ts')
+  const requests = [
+    { gameId: 'dice', input: { rollUnder: 50 } },
+    { gameId: 'mines', input: { mineCount: 3 }, strategy: 'openThreeTiles' },
+    { gameId: 'blackjack', strategy: 'standOn17' },
+    { gameId: 'roulette', input: { color: 'green' } },
+    { gameId: 'slots', mode: 'bonusBuy' },
+  ]
+
+  for (const request of requests) {
+    const played = playScenario(games, { mode: 'main', ...request }, visuals)
+    expect(played.blocks.length).toBeGreaterThan(0)
+  }
+})
+
 test('a forced draw decides the roll', () => {
   const request = { gameId: 'dice', mode: 'main', input: { rollUnder: 50 }, forcedDraws: [0] }
 
   const played = playScenario(games, request)
 
   expect(played.movesJson).toContain('"roll":0')
-  expect(played.paid).toBe('1980000')
+  expect(played.paid).toBe('1800000')
 })
 
 describe('background runs', () => {
@@ -143,7 +170,13 @@ describe('background runs', () => {
   test('lists the games of the module', async () => {
     const listed = await simulator.games()
 
-    expect(listed.map((game) => game.id)).toEqual(['dice', 'mines', 'blackjack'])
+    expect(listed.map((game) => game.id)).toEqual([
+      'dice',
+      'mines',
+      'blackjack',
+      'roulette',
+      'slots',
+    ])
     expect(listed[1]?.strategies).toContain('openThreeTiles')
   })
 

@@ -6,6 +6,7 @@
   "type": "module",
   "dependencies": {
     "@fortuna/core": "workspace:*",
+    "@fortuna/simulator": "workspace:*",
     "zod": "^4.6.7"
   }
 }

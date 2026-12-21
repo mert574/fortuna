@@ -2,6 +2,7 @@
 import type { GameInfo, GameSettings, Method, ScenarioResult } from '@fortuna/simulator'
 import { computed, ref } from 'vue'
 import { playScenario, useRunActions } from '../api.ts'
+import { humanize } from '../describe.ts'
 import ScenarioView from './ScenarioView.vue'
 
 const props = defineProps<{ game: GameInfo }>()
@@ -24,10 +25,12 @@ const math = computed({
   set: (value) => (editedMath.value = value),
 })
 
-function settings(): GameSettings {
+const modes = computed(() => Object.entries(props.game.modes))
+
+function settings(chosenMode = mode.value): GameSettings {
   const result: GameSettings = {
     gameId: props.game.id,
-    mode: mode.value,
+    mode: chosenMode,
     strategy: strategy.value,
     mathJson: editedMath.value,
   }
@@ -53,10 +56,10 @@ function run() {
   })
 }
 
-function playOne() {
+function playOne(chosenMode: string) {
   return attempt(async () => {
     const draws = forcedDraws.value.split(',').filter((part) => part.trim() !== '')
-    scenario.value = await playScenario({ ...settings(), forcedDraws: draws.map(Number) })
+    scenario.value = await playScenario({ ...settings(chosenMode), forcedDraws: draws.map(Number) })
   })
 }
 </script>
@@ -116,7 +119,18 @@ function playOne() {
         Forced draws for a single round (optional)
         <input v-model="forcedDraws" class="field font-mono" placeholder="0, 12, 3" />
       </label>
-      <button type="button" class="button-quiet" @click="playOne">Play one round</button>
+      <div class="flex flex-wrap gap-2">
+        <button
+          v-for="[name, config] in modes"
+          :key="name"
+          type="button"
+          class="button-quiet"
+          @click="playOne(name)"
+        >
+          <template v-if="modes.length === 1">Play one round</template>
+          <template v-else>Play {{ humanize(name) }} ({{ config.costMultiplier }}x)</template>
+        </button>
+      </div>
     </div>
     <p v-if="error" class="text-sm text-red-600 sm:col-span-2">{{ error }}</p>
     <ScenarioView v-if="scenario" :scenario="scenario" class="sm:col-span-2" />

@@ -1,4 +1,4 @@
-import type { AnyGame, SimulatedRound } from '@fortuna/core'
+import type { AnyGame, GameTypes, RoundState, SimulatedMove, SimulatedRound } from '@fortuna/core'
 import type { Piscina } from 'piscina'
 
 export type Method = 'simulate' | 'exact'
@@ -93,6 +93,51 @@ export interface ScenarioResult {
   bet: string
   movesJson: string
   stateJson: string
+  blocks: Block[]
+}
+
+export type Tone = 'good' | 'bad' | 'dark' | 'plain' | 'muted'
+
+export interface Tile {
+  text: string
+  tone?: Tone
+}
+
+export interface Zone {
+  from: number
+  to: number
+  tone: Tone
+}
+
+/** One moment of a round that is played back step by step. */
+export interface Frame {
+  label: string
+  blocks: Block[]
+}
+
+/** Simple shapes the dashboard can draw, so any game can show what happened. */
+export type Block =
+  | { kind: 'cards'; label: string; cards: Tile[] }
+  | { kind: 'grid'; label: string; columns: number; cells: Tile[] }
+  | { kind: 'strip'; label: string; cells: Tile[]; marked: number; stopAt: number }
+  | { kind: 'steps'; label: string; frames: Frame[] }
+  | { kind: 'scale'; label: string; size: number; value: number; zones: Zone[] }
+
+export interface VisualView<Types extends GameTypes = GameTypes> {
+  state: RoundState<Types>
+  input: Types['input']
+  math: Types['math']
+  mode: string
+  moves: SimulatedMove[]
+}
+
+export type Visual<Types extends GameTypes = any> = (view: VisualView<Types>) => Block[]
+
+/** What a games module exports. */
+export interface GamesModule {
+  games: AnyGame[]
+  /** Keyed by game id. */
+  visuals?: Record<string, Visual>
 }
 
 export interface ModuleTask {

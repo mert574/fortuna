@@ -6,5 +6,5 @@ export default defineConfig({
   root: 'src/client',
   plugins: [vue(), tailwindcss()],
   build: { outDir: '../../dist', emptyOutDir: true },
-  server: { proxy: { '/api': 'http://127.0.0.1:4700' } },
+  server: { proxy: { '/api/': 'http://127.0.0.1:4700' } },
 })

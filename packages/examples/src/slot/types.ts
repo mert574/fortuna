@@ -55,3 +55,24 @@ export interface TumbleResult {
   board: Board
   multiplier: number
 }
+
+export interface ShownBoard {
+  spin: number
+  /** 1 is the board the spin landed on. Later ones follow a win. */
+  cascade: number
+  board: Board
+  win?: Win
+  multiplier?: number
+  /** True when no more cascades follow on this spin. */
+  endsSpin?: boolean
+}
+
+export interface Playback {
+  mode: string
+  math: SlotMath
+  maxWin: number
+  /** Free spins won so far. */
+  awarded: number
+  total: number
+  multiplier: number
+}

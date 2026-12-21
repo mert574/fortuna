@@ -17,10 +17,16 @@ function draw() {
     {
       tooltip: { trigger: 'axis', valueFormatter: (value: number) => `${value.toFixed(3)}%` },
       legend: { bottom: 0, textStyle: { color: '#888' } },
-      grid: { top: 10, left: 45, right: 10, bottom: 70 },
+      grid: { top: 10, left: 45, right: 10, bottom: 60 },
       xAxis: { type: 'category', data: props.labels },
-      yAxis: { type: 'value', axisLabel: { formatter: '{value}%' } },
-      series: props.series.map(({ name, values }) => ({ name, type: 'bar', data: values })),
+      yAxis: {
+        type: 'value',
+        axisLabel: { formatter: '{value}%' },
+        splitLine: { lineStyle: { color: 'rgba(128, 128, 128, 0.2)' } },
+      },
+      series: props.series.map(({ name, color, values }) => {
+        return { name, type: 'bar', data: values, itemStyle: { color }, barMaxWidth: 48 }
+      }),
     },
     true,
   )

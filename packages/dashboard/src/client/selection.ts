@@ -10,10 +10,11 @@ export function useSelection(runs: Ref<Run[]>) {
     runs,
     (current) => {
       const fresh = current.filter((run) => !seen.has(run.id))
+      const isFirstLoad = seen.size === 0
       current.forEach((run) => seen.add(run.id))
-      if (fresh.length === 1) {
-        const [previous] = current.filter((run) => run.id !== fresh[0]?.id)
-        chosen.value = new Set([fresh[0]?.id, previous?.id].filter((id) => id !== undefined))
+      // Runs arrive newest first, so this picks the newest one and the one before it.
+      if (fresh.length === 1 || (isFirstLoad && fresh.length > 0)) {
+        chosen.value = new Set(current.slice(0, 2).map((run) => run.id))
       }
     },
     { immediate: true },

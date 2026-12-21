@@ -9,6 +9,8 @@ export interface Card {
 
 export type Board = string[][]
 export type Strips = readonly (readonly string[])[]
+/** How often each symbol is on a strip. */
+export type SymbolCounts = Record<string, number>
 export type Paytable = Record<string, Record<number, number>>
 export type Position = [reel: number, row: number]
 

@@ -47,15 +47,15 @@ export const mines = builder.define({
   id: 'mines',
   version: 1,
   players: { min: 1, max: 1 },
-  math: { tileCount: TILE_COUNT, rtpPercent: 99 },
+  math: { tileCount: TILE_COUNT, rtpPercent: 90 },
   input: z.object({
     mineCount: z
       .int()
       .min(1)
       .max(TILE_COUNT - 1),
   }),
-  exampleInput: { mineCount: 3 },
-  modes: { main: { costMultiplier: 1, targetRtp: 0.99, maxWinMultiplier: MAX_WIN } },
+  exampleInput: { mineCount: 5 },
+  modes: { main: { costMultiplier: 1, targetRtp: 0.9, maxWinMultiplier: MAX_WIN } },
   initialState: () => ({ public: { openedTiles: [] }, secret: { mineTiles: [] }, private: {} }),
 
   start(context) {
@@ -96,15 +96,15 @@ export const mines = builder.define({
   },
 
   strategies: {
-    openOneTile({ public: { openedTiles } }) {
-      if (openedTiles.length < 1) {
-        return { action: 'open', input: { tile: 0 } }
-      }
-      return { action: 'cashOut' }
-    },
     openThreeTiles({ public: { openedTiles } }) {
       if (openedTiles.length < 3) {
         return { action: 'open', input: { tile: openedTiles.length } }
+      }
+      return { action: 'cashOut' }
+    },
+    openOneTile({ public: { openedTiles } }) {
+      if (openedTiles.length < 1) {
+        return { action: 'open', input: { tile: 0 } }
       }
       return { action: 'cashOut' }
     },

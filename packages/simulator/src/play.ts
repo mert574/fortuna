@@ -11,6 +11,7 @@ import type {
   ScenarioResult,
   Tally,
   TaskResult,
+  Visual,
 } from './types.ts'
 
 // Large, so that rounding to whole units barely moves the results.
@@ -81,7 +82,11 @@ export function calculateExact(games: readonly AnyGame[], request: RunRequest): 
   return result(game, tally)
 }
 
-export function playScenario(games: readonly AnyGame[], request: ScenarioRequest): ScenarioResult {
+export function playScenario(
+  games: readonly AnyGame[],
+  request: ScenarioRequest,
+  visuals: Record<string, Visual> = {},
+): ScenarioResult {
   const { game, bet } = prepare(games, request)
   const seed = request.seed ?? crypto.randomUUID()
   const rng = new ForcedRng(seed, request.forcedDraws ?? [])
@@ -92,5 +97,13 @@ export function playScenario(games: readonly AnyGame[], request: ScenarioRequest
     paid: String(round.paid),
     movesJson: encode(round.moves),
     stateJson: encode(round.snapshot.state),
+    blocks:
+      visuals[game.id]?.({
+        state: round.snapshot.state,
+        input: round.snapshot.input,
+        math: game.math,
+        mode: round.snapshot.mode,
+        moves: round.moves,
+      }) ?? [],
   }
 }

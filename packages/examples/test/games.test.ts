@@ -14,6 +14,7 @@ import { describe, expect, test } from 'vitest'
 import { blackjack } from '../src/blackjack/game.ts'
 import type { BlackjackPublic } from '../src/blackjack/types.ts'
 import { dice } from '../src/dice/game.ts'
+import { cascade, evaluateWays } from '../src/kits/reels.ts'
 import { mines } from '../src/mines/game.ts'
 import type { MinesSecret } from '../src/mines/types.ts'
 
@@ -42,7 +43,7 @@ describe('dice', () => {
 
     const round = await engine.start(request('dice', { rollUnder: 50 }))
     const { roll } = round.public as { roll: number }
-    const expected = roll < 50 ? START_BALANCE - BET + 198n : START_BALANCE - BET
+    const expected = roll < 50 ? START_BALANCE - BET + 180n : START_BALANCE - BET
 
     expect(round.status).toBe('ended')
     expect(wallet.balance('ann')).toBe(expected)
@@ -203,5 +204,37 @@ test('mines cashes out when nothing is left to win', async () => {
   })
 
   expect(view.status).toBe('ended')
-  expect(view.payouts['ann']).toBe(2475n)
+  expect(view.payouts['ann']).toBe(2250n)
+})
+
+describe('reels', () => {
+  const board = [
+    ['A', 'B', 'A'],
+    ['WILD', 'C', 'C'],
+    ['A', 'D', 'D'],
+    ['B', 'B', 'B'],
+  ]
+
+  test('pays each way from the left, with wilds', () => {
+    const win = evaluateWays(board, { A: { 3: 10 } })
+
+    expect(win.totalHundredths).toBe(20n)
+    expect(win.positions).toHaveLength(4)
+  })
+
+  test('drops the winners and fills the top', () => {
+    const rng = {
+      intBelow: () => 0,
+      pickWeighted: () => 0,
+      shuffle: <Item>(items: readonly Item[]) => [...items],
+      choose: <Item>(items: readonly Item[]) => [...items],
+    }
+    const strips = board.map(() => ['F'])
+
+    const next = cascade(rng, board, evaluateWays(board, { A: { 3: 10 } }), strips)
+
+    expect(next[0]).toEqual(['F', 'F', 'B'])
+    expect(next[1]).toEqual(['F', 'C', 'C'])
+    expect(next[3]).toEqual(['B', 'B', 'B'])
+  })
 })

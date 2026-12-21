@@ -35,8 +35,8 @@ export const crash = builder.define({
   id: 'crash',
   version: 1,
   players: { min: 0, max: 10_000 },
-  math: { rtpPercent: 96, maxMultiplierHundredths: 1_000_000, bettingMs: 7_000 },
-  modes: { main: { costMultiplier: 1, targetRtp: 0.96, maxWinMultiplier: 10_000 } },
+  math: { rtpPercent: 90, maxMultiplierHundredths: 1_000_000, bettingMs: 7_000 },
+  modes: { main: { costMultiplier: 1, targetRtp: 0.9, maxWinMultiplier: 10_000 } },
   initialState: () => ({
     public: { phase: 'betting', launchedAt: 0, bets: {} },
     secret: { crashPointHundredths: MIN_MULTIPLIER },

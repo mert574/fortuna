@@ -1,6 +1,6 @@
 # Design
 
-The types in `packages/core/src` are the contract. The six games in `packages/examples/src` use it.
+The types in `packages/core/src` are the contract. The games in `packages/examples/src` use it.
 
 ## Game contract
 
@@ -110,7 +110,12 @@ Point it at a module that exports `games`. It only listens on the local machine 
 node packages/dashboard/src/server/cli.ts path/to/games.ts
 ```
 
-`pnpm dashboard` builds it and opens the example games. It needs Node 24 or newer to read
+The module can also export `visuals`, one function per game id. It turns a finished round into
+simple blocks (cards, a grid of tiles or a scale) that the dashboard draws for a single round.
+
+While working on Fortuna itself, `pnpm dev` runs it on http://localhost:4701 with hot reload.
+
+`pnpm dashboard` builds it and serves the example games. It needs Node 24 or newer to read
 TypeScript files directly.
 
 ## Not settled yet

@@ -20,7 +20,7 @@ export function tumble(context: SlotContext, options: TumbleOptions): TumbleResu
   while (win.totalHundredths > 0n && !context.reachedMaxWin(player)) {
     const payout = hundredths(win.totalHundredths).times(ratio(multiplier))
     context.pay(player, context.baseBet(player), payout)
-    board = cascade(board, win, strips)
+    board = cascade(context.rng, board, win, strips)
     context.emit('cascade', { board, win, multiplier })
     if (multiplierGrows) {
       multiplier++

@@ -14,7 +14,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test",
-    "dashboard": "pnpm --filter @fortuna/dashboard build && node packages/dashboard/src/server/cli.ts packages/examples/src/dashboard.ts"
+    "dashboard": "pnpm --filter @fortuna/dashboard build && node packages/dashboard/src/server/cli.ts packages/examples/src/dashboard.ts",
+    "dev": "node --watch-path=packages/dashboard/src/server --watch-path=packages/simulator/src --watch-path=packages/core/src packages/dashboard/src/server/dev.ts packages/examples/src/dashboard.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",

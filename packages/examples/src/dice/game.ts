@@ -9,10 +9,10 @@ export const dice = builder.define({
   id: 'dice',
   version: 1,
   players: { min: 1, max: 1 },
-  math: { rtpPercent: 99 },
+  math: { rtpPercent: 90 },
   input: z.object({ rollUnder: z.int().min(1).max(98) }),
-  exampleInput: { rollUnder: 50 },
-  modes: { main: { costMultiplier: 1, targetRtp: 0.99, maxWinMultiplier: 99 } },
+  exampleInput: { rollUnder: 25 },
+  modes: { main: { costMultiplier: 1, targetRtp: 0.9, maxWinMultiplier: 99 } },
   initialState: () => ({ public: {}, secret: null, private: {} }),
 
   start: instantRound((context, player) => {

@@ -3,8 +3,9 @@ import type { Bucket, PlayedRound, Stats, Tally } from './types.ts'
 const Z_95 = 1.96
 
 const BUCKETS = [
-  { label: 'nothing', holds: (multiple: number) => multiple === 0 },
+  { label: 'no win', holds: (multiple: number) => multiple === 0 },
   { label: 'under 1x', holds: (multiple: number) => multiple < 1 },
+  { label: 'money back', holds: (multiple: number) => multiple === 1 },
   { label: '1x to 2x', holds: (multiple: number) => multiple < 2 },
   { label: '2x to 5x', holds: (multiple: number) => multiple < 5 },
   { label: '5x to 10x', holds: (multiple: number) => multiple < 10 },
