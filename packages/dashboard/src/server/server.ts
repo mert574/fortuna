@@ -6,6 +6,7 @@ import { createDrafts, summarize } from './drafts.ts'
 import {
   buildTableSchema,
   openTableSchema,
+  pauseSchema,
   publishTableSchema,
   runSchema,
   scenarioSchema,
@@ -15,7 +16,12 @@ import type { ServerOptions } from './types.ts'
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 
-export function createServer({ simulator, tables, clientDir }: ServerOptions): FastifyInstance {
+export function createServer({
+  simulator,
+  tables,
+  clientDir,
+  live,
+}: ServerOptions): FastifyInstance {
   const server = Fastify()
 
   // The dashboard runs local code. Other websites must not reach it, also not by DNS rebinding.
@@ -37,6 +43,27 @@ export function createServer({ simulator, tables, clientDir }: ServerOptions): F
     return simulator.run(request.params.id)
   })
   server.post('/api/scenarios', (request) => simulator.play(scenarioSchema.parse(request.body)))
+
+  server.get('/api/live', async () => {
+    if (!live) {
+      return { connected: false }
+    }
+    try {
+      const [stats, controls] = await Promise.all([live.stats(), live.controls()])
+      return { connected: true, stats, controls }
+    } catch {
+      return { connected: false }
+    }
+  })
+  for (const action of ['pause', 'resume'] as const) {
+    server.post(`/api/live/${action}`, async (request) => {
+      if (!live) {
+        throw new Error('This dashboard is not connected to a Fortuna server')
+      }
+      const change = pauseSchema.parse(request.body)
+      return live[action]({ ...change, actor: 'dashboard' })
+    })
+  }
 
   function tableStore() {
     if (!tables) {

@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url'
-import { createEngine, memoryStorage, memoryWallet, sha256 } from '@fortuna/core'
+import { createEngine, memoryOperator, memoryStorage, sha256 } from '@fortuna/core'
 import { playRound, WordRng } from '@fortuna/core/simulation'
 import { afterAll, describe, expect, test } from 'vitest'
 import { blackjack } from '../../examples/src/blackjack/game.ts'
@@ -37,12 +37,14 @@ function minesRun(mineCount: number): RunRequest {
 describe('playRound', () => {
   test('gives the same result as the engine for the same seed', async () => {
     const seed = sha256('same')
-    const engine = createEngine({
-      games: [blackjack],
-      storage: memoryStorage(),
-      wallet: memoryWallet({ player: 1000n }),
-      random: async () => ({ seed: Buffer.from(seed, 'hex') }),
-    })
+    const engine = memoryOperator(
+      createEngine({
+        games: [blackjack],
+        storage: memoryStorage(),
+        random: async () => ({ seed: Buffer.from(seed, 'hex') }),
+      }),
+      { player: 1000n },
+    )
     let view = await engine.start({
       gameId: 'blackjack',
       requestId: 'start',

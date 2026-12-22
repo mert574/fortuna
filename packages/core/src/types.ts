@@ -149,24 +149,13 @@ export interface RandomSeed {
 
 export type RandomSource = (request: RandomRequest) => Promise<RandomSeed>
 
+/** Money the operator owes a player. The txId never changes for a request, so credits can be deduped. */
 export interface Transaction {
   txId: string
   roundId: string
   player: PlayerId
   amount: MinorUnits
   currency: string
-}
-
-export type DebitResult = 'ok' | 'rejected'
-
-/**
- * Every method must be safe to repeat with the same txId.
- * Refunding a debit that hasn't happened moves no money, and that txId must be rejected afterwards.
- */
-export interface Wallet {
-  debit(transaction: Transaction): Promise<DebitResult>
-  credit(transaction: Transaction): Promise<void>
-  refund(transaction: Transaction): Promise<void>
 }
 
 export interface GameEvent {
@@ -226,36 +215,12 @@ export interface Step {
   fingerprint: string
 }
 
-export interface PendingCall {
-  kind: 'credit' | 'refund'
-  transaction: Transaction
-}
-
-export interface Intent {
-  transaction: Transaction
-  requestId: string
-  fingerprint: string
-  createdAt: number
-}
-
 export interface Commit {
   record: RoundRecord
   step: Step
-  credits: readonly Transaction[]
-  intentTxIds: readonly string[]
-  /** Until then only the committing instance sends the credits. */
-  claimCreditsUntil: number
 }
 
-export interface CallClaim {
-  now: number
-  until: number
-  limit: number
-}
-
-export type CommitResult = 'ok' | 'conflict' | 'duplicate' | 'abandoned' | 'seed-rotated'
-
-export type IntentResult = 'ok' | 'abandoned' | 'duplicate' | 'mismatch'
+export type CommitResult = 'ok' | 'conflict' | 'duplicate' | 'seed-rotated'
 
 export interface Storage {
   load(roundId: string): Promise<RoundRecord | undefined>
@@ -263,18 +228,6 @@ export interface Storage {
   findStep(roundId: string, requestId: string): Promise<Step | undefined>
   /** Saves everything in one transaction or nothing. */
   commit(change: Commit): Promise<CommitResult>
-  saveIntent(intent: Intent): Promise<IntentResult>
-  /**
-   * Turns an uncommitted intent into a pending refund. Its txId can never commit after this.
-   * Returns the refund if this call queued it.
-   */
-  abandonIntent(txId: string, claimedUntil: number): Promise<PendingCall | undefined>
-  intentsOlderThan(time: number, limit: number): Promise<Intent[]>
-  /** Forgets abandoned intents that are old and already refunded. */
-  purgeAbandoned(createdBefore: number): Promise<void>
-  /** Hands out unclaimed calls so two instances don't send the same one. */
-  claimCalls(claim: CallClaim): Promise<PendingCall[]>
-  markSent(call: PendingCall): Promise<void>
 }
 
 /** One result of a table, found by playing the game with these draws. */
@@ -308,10 +261,8 @@ export interface EngineOptions {
   /** Modes with a table here draw their rounds from it. */
   tables?: readonly OutcomeTable[]
   storage: Storage
-  wallet: Wallet
   random: RandomSource
   clock?: () => number
-  abandonedRetentionMs?: number
 }
 
 export type AnyGame = Game<any>
@@ -320,18 +271,26 @@ export interface StartRequest {
   gameId: string
   requestId: string
   bets: Amounts
+  /** What the operator already took from each player. It must match `quoteStart`. */
+  staked: Amounts
   currency: string
   mode?: string
   input?: unknown
 }
+
+export type StartQuote = Omit<StartRequest, 'staked' | 'requestId'>
 
 export interface ActRequest {
   roundId: string
   requestId: string
   player: PlayerId
   action: string
+  /** What the operator already took for this action. It must match `quoteAct`. */
+  staked: MinorUnits
   input?: unknown
 }
+
+export type ActQuote = Omit<ActRequest, 'staked' | 'requestId'>
 
 export interface RoundView {
   roundId: string
@@ -341,6 +300,8 @@ export interface RoundView {
   private: unknown
   events: GameEvent[]
   payouts: Amounts
+  /** What the operator owes, one per paid player. Repeating the request returns the same txIds. */
+  credits: Transaction[]
   proof?: Proof
 }
 
@@ -348,7 +309,10 @@ export interface Engine {
   start(request: StartRequest): Promise<RoundView>
   act(request: ActRequest): Promise<RoundView>
   view(roundId: string, player: PlayerId): Promise<RoundView>
-  recover(olderThanMs: number): Promise<void>
+  /** The stake to take from each player before calling `start`. */
+  quoteStart(request: StartQuote): Promise<Amounts>
+  /** The extra stake to take from the player before calling `act`. */
+  quoteAct(request: ActQuote): Promise<MinorUnits>
 }
 
 export interface StepRequest {
@@ -414,23 +378,14 @@ export type ErrorCode =
   | 'unknown-round'
   | 'invalid-request'
   | 'not-allowed'
-  | 'debit-rejected'
+  | 'wrong-stake'
   | 'conflict'
   | 'unsupported'
+  | 'paused'
 
 export interface ValidationResult {
   value?: unknown
   issues?: readonly unknown[]
-}
-
-export interface StepContext {
-  roundId: string
-  requestId: string
-  currency: string
-}
-
-export interface MemoryWallet extends Wallet {
-  balance(player: PlayerId): MinorUnits
 }
 
 export interface RequestIdentity {
@@ -440,11 +395,6 @@ export interface RequestIdentity {
 
 export interface SeedPair extends FairSeeds {
   nextServerSeed: string
-}
-
-export interface QueuedCall {
-  call: PendingCall
-  claimedUntil: number
 }
 
 export interface SimulationRequest {

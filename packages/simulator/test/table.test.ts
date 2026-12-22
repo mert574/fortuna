@@ -3,7 +3,7 @@ import {
   createEngine,
   localSource,
   memoryStorage,
-  memoryWallet,
+  memoryOperator,
   type OutcomeTable,
   replay,
 } from '@fortuna/core'
@@ -29,9 +29,9 @@ afterAll(() => simulator.close())
 
 function setUp(tables: readonly OutcomeTable[]) {
   const storage = memoryStorage()
-  const wallet = memoryWallet({ ann: 1_000_000n })
-  const engine = createEngine({ games: [slot], storage, wallet, random: localSource, tables })
-  return { storage, wallet, engine }
+  const raw = createEngine({ games: [slot], storage, random: localSource, tables })
+  const engine = memoryOperator(raw, { ann: 1_000_000n })
+  return { storage, wallet: engine, engine }
 }
 
 describe('a table built from the slot', () => {

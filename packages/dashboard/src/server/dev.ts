@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { connectLive } from '@fortuna/server'
 import { createSimulator } from '@fortuna/simulator'
 import { fileTableStore } from '@fortuna/tables/store'
 import { createServer as createViteServer } from 'vite'
@@ -10,6 +11,8 @@ const { values, positionals } = parseArgs({
   options: {
     port: { type: 'string', default: '4701' },
     tables: { type: 'string', default: '.fortuna/tables' },
+    live: { type: 'string' },
+    'live-token': { type: 'string' },
   },
 })
 const [modulePath] = positionals
@@ -22,6 +25,7 @@ if (!modulePath) {
 const api = createServer({
   simulator: createSimulator({ modulePath }),
   tables: fileTableStore(values.tables),
+  ...(values.live ? { live: connectLive(values.live, values['live-token']) } : {}),
 })
 const apiAddress = await api.listen({ host: '127.0.0.1', port: 0 })
 

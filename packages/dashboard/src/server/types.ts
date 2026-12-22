@@ -1,3 +1,4 @@
+import type { LiveSource } from '@fortuna/server'
 import type { Simulator } from '@fortuna/simulator'
 import type { TableStore } from '@fortuna/tables'
 
@@ -7,6 +8,8 @@ export interface ServerOptions {
   tables?: TableStore
   /** The built client. Without it only the API is served. */
   clientDir?: string
+  /** A running Fortuna server. Without it the live panel stays hidden. */
+  live?: LiveSource
 }
 
 /** What the editor sees of a table. The stories stay here, because they are large. */

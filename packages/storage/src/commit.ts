@@ -24,7 +24,7 @@ export async function commit(db: Database, change: Commit): Promise<CommitResult
 }
 
 async function write(db: Database, change: Commit): Promise<void> {
-  const { record, step, credits, intentTxIds, claimCreditsUntil } = change
+  const { record, step } = change
   if (await isSeedRotated(db, record)) {
     throw new Rejected('seed-rotated')
   }
@@ -52,28 +52,6 @@ async function write(db: Database, change: Commit): Promise<void> {
       step: encode(step),
     })
     .execute()
-
-  for (const txId of intentTxIds) {
-    const consumed = await db
-      .deleteFrom('fortuna_intents')
-      .where('tx_id', '=', txId)
-      .where('status', '=', 'pending')
-      .executeTakeFirst()
-    if (consumed.numDeletedRows === 0n) {
-      throw new Rejected('abandoned')
-    }
-  }
-
-  for (const transaction of credits) {
-    await db
-      .insertInto('fortuna_outbox')
-      .values({
-        tx_id: transaction.txId,
-        claimed_until: claimCreditsUntil,
-        call: encode({ kind: 'credit', transaction }),
-      })
-      .execute()
-  }
 }
 
 async function isSeedRotated(db: Database, record: RoundRecord): Promise<boolean> {

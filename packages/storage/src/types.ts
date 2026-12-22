@@ -16,19 +16,6 @@ export interface StepsTable {
   step: string
 }
 
-export interface IntentsTable {
-  tx_id: string
-  status: 'pending' | 'abandoned'
-  created_at: number
-  intent: string
-}
-
-export interface OutboxTable {
-  tx_id: string
-  claimed_until: number
-  call: string
-}
-
 export interface FairSeedsTable {
   player: string
   server_seed: string
@@ -40,8 +27,6 @@ export interface FairSeedsTable {
 export interface Tables {
   fortuna_rounds: RoundsTable
   fortuna_steps: StepsTable
-  fortuna_intents: IntentsTable
-  fortuna_outbox: OutboxTable
   fortuna_fair_seeds: FairSeedsTable
 }
 

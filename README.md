@@ -12,7 +12,7 @@ It's in early development. Nothing is published to npm yet.
 
 - Randomness with a local source or a provably fair one
 - Round state, payouts and records, saved in Postgres or SQLite
-- Safe retries when a request or a wallet call fails
+- Safe retries: a repeated request returns the same result and the same credits
 - Replay and verification of any round
 - Simulation with RTP, volatility, hit rate and error margins
 - A dashboard to try changes to your math and compare runs
@@ -79,19 +79,17 @@ export const coin = builder.define({
 })
 ```
 
-Run it with an engine. You bring the wallet. The in memory one below is only for trying things out.
+Run it with an engine. Fortuna never moves money. You take each stake from the player first and
+pay the `credits` the engine returns. `memoryOperator` does that for tests and for trying things out.
 
 ```ts
-import { createEngine, localSource, memoryStorage, memoryWallet } from '@fortuna/core'
+import { createEngine, localSource, memoryOperator, memoryStorage } from '@fortuna/core'
 
-const engine = createEngine({
-  games: [coin],
-  storage: memoryStorage(),
-  wallet: memoryWallet({ ann: 1000n }),
-  random: localSource,
-})
+const engine = createEngine({ games: [coin], storage: memoryStorage(), random: localSource })
 
-const round = await engine.start({
+// Without this helper: take `quoteStart` from the player, then call `engine.start` with it as `staked`.
+const operator = memoryOperator(engine, { ann: 1000n })
+const round = await operator.start({
   gameId: 'coin',
   requestId: 'first-flip',
   bets: { ann: 100n },

@@ -1,4 +1,4 @@
-import type { BetMode, Transaction } from '../src/index.ts'
+import type { BetMode } from '../src/index.ts'
 
 export interface TestTypes {
   math: unknown
@@ -13,5 +13,3 @@ export interface GameOverrides {
   modes?: Record<string, BetMode>
   math?: unknown
 }
-
-export type Debit = (transaction: Transaction) => Promise<'ok' | 'rejected'>

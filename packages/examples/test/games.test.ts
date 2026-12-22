@@ -3,7 +3,7 @@ import {
   createEngine,
   localSource,
   memoryStorage,
-  memoryWallet,
+  memoryOperator,
   provablyFairSource,
   replay,
   type RoundView,
@@ -26,14 +26,13 @@ const BET = 100n
 
 function setUp() {
   const storage = memoryStorage()
-  const wallet = memoryWallet({ ann: START_BALANCE })
   const options = {
     games: [dice, mines, blackjack],
     storage,
-    wallet,
     random: provablyFairSource(storage),
   }
-  return { storage, wallet, options, engine: createEngine(options) }
+  const engine = memoryOperator(createEngine(options), { ann: START_BALANCE })
+  return { storage, wallet: engine, options, engine }
 }
 
 function request(gameId: string, input?: unknown) {
@@ -64,7 +63,7 @@ describe('mines', () => {
   test('can be played across instances, replayed and verified', async () => {
     const { engine, options, storage } = setUp()
     const { roundId } = await engine.start(request('mines', { mineCount: 1 }))
-    const other = createEngine(options)
+    const other = memoryOperator(createEngine(options), { ann: START_BALANCE })
 
     await engine.act({ roundId, player: 'ann', action: 'open', input: { tile: 0 }, requestId: 'a' })
     const view = await other.view(roundId, 'ann')
@@ -94,18 +93,16 @@ describe('mines', () => {
 
 test('a request that lost every race can be sent again', async () => {
   const storage = memoryStorage()
-  const wallet = memoryWallet({ ann: START_BALANCE })
   let isBusy = false
   const busyStorage = {
     ...storage,
     commit: async (change: Commit) => (isBusy ? 'conflict' : storage.commit(change)),
   } satisfies Storage
-  const engine = createEngine({
-    games: [blackjack],
-    storage: busyStorage,
-    wallet,
-    random: localSource,
-  })
+  const engine = memoryOperator(
+    createEngine({ games: [blackjack], storage: busyStorage, random: localSource }),
+    { ann: START_BALANCE },
+  )
+  const wallet = engine
   let view = await engine.start(request('blackjack'))
   while (view.status !== 'open') {
     view = await engine.start(request('blackjack'))
@@ -126,8 +123,10 @@ test('a request that lost every race can be sent again', async () => {
 describe('blackjack', () => {
   test('plays many rounds that all replay', async () => {
     const storage = memoryStorage()
-    const wallet = memoryWallet({ ann: START_BALANCE })
-    const engine = createEngine({ games: [blackjack], storage, wallet, random: localSource })
+    const engine = memoryOperator(
+      createEngine({ games: [blackjack], storage, random: localSource }),
+      { ann: START_BALANCE },
+    )
     let paid = 0n
     let staked = 0n
 
@@ -149,7 +148,7 @@ describe('blackjack', () => {
       })
     }
 
-    expect(wallet.balance('ann')).toBe(START_BALANCE - staked + paid)
+    expect(engine.balance('ann')).toBe(START_BALANCE - staked + paid)
   })
 
   test('notices a changed record', async () => {
@@ -246,7 +245,9 @@ describe('slot board size', () => {
   test('takes the number of rows from the math', async () => {
     const { options } = setUp()
     const shorter = { ...slot, math: { ...slotMath, rows: 3 } }
-    const engine = createEngine({ ...options, games: [shorter] })
+    const engine = memoryOperator(createEngine({ ...options, games: [shorter] }), {
+      ann: START_BALANCE,
+    })
 
     const round = await engine.start({ ...request('slots'), mode: 'base' })
 

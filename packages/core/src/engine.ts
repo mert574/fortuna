@@ -21,21 +21,19 @@ import type {
   Engine,
   EngineOptions,
   OutcomeTable,
-  PendingCall,
   PlayerId,
   RequestIdentity,
   RoundRecord,
   RoundView,
   StartRequest,
   Step,
-  StepContext,
+  StartQuote,
+  ActQuote,
+  MinorUnits,
   Transaction,
 } from './types.ts'
 
 const MAX_ATTEMPTS = 10
-const CLAIM_MS = 30_000
-const RECOVERY_BATCH = 100
-const ABANDONED_RETENTION_MS = 24 * 60 * 60 * 1000
 const BACKOFF_MS = 5
 const START_ACTION = 'start'
 
@@ -45,9 +43,8 @@ function backOff(attempt: number): Promise<void> {
 }
 
 export function createEngine(options: EngineOptions): Engine {
-  const { storage, wallet, random } = options
+  const { storage, random } = options
   const clock = options.clock ?? Date.now
-  const retentionMs = options.abandonedRetentionMs ?? ABANDONED_RETENTION_MS
   const games = new Map(options.games.map((game) => [game.id, game]))
   if (games.size !== options.games.length) {
     throw new Error('Game ids must be unique')
@@ -83,94 +80,20 @@ export function createEngine(options: EngineOptions): Engine {
     return record
   }
 
-  // A failing call stays in the outbox for recover() and never holds back the others.
-  async function send(calls: readonly PendingCall[]): Promise<void> {
-    for (const call of calls) {
-      try {
-        await wallet[call.kind](call.transaction)
-        await storage.markSent(call)
-      } catch (error) {
-        console.error('Wallet call failed and will be retried', call.transaction.txId, error)
-      }
-    }
-  }
-
-  async function abandon(transactions: readonly Transaction[]): Promise<void> {
-    for (const transaction of transactions) {
-      const refund = await storage.abandonIntent(transaction.txId, clock() + CLAIM_MS)
-      if (refund) {
-        await send([refund])
-      }
-    }
-  }
-
-  async function abandonStaleIntents(createdBefore: number): Promise<void> {
-    let stale = await storage.intentsOlderThan(createdBefore, RECOVERY_BATCH)
-    while (stale.length > 0) {
-      await abandon(stale.map((intent) => intent.transaction))
-      stale = await storage.intentsOlderThan(createdBefore, RECOVERY_BATCH)
-    }
-  }
-
-  async function sendUnclaimedCalls(): Promise<void> {
-    const now = clock()
-    const claim = { now, until: now + CLAIM_MS, limit: RECOVERY_BATCH }
-    let calls = await storage.claimCalls(claim)
-    while (calls.length > 0) {
-      await send(calls)
-      calls = await storage.claimCalls(claim)
-    }
-  }
-
-  function refunded(): FortunaError {
-    return new FortunaError('conflict', 'This request was refunded. Send a new requestId')
-  }
-
   function reused(): FortunaError {
     return new FortunaError('invalid-request', 'This requestId was used for a different request')
   }
 
-  async function debit(transactions: readonly Transaction[], request: RequestIdentity) {
-    const taken: Transaction[] = []
-    for (const transaction of transactions) {
-      const intent = { transaction, ...request, createdAt: clock() }
-      const saved = await storage.saveIntent(intent)
-      if (saved === 'duplicate') {
-        return saved
-      }
-      if (saved === 'mismatch') {
-        await abandon(taken)
-        throw reused()
-      }
-      if (saved === 'abandoned') {
-        await abandon(taken)
-        throw refunded()
-      }
-      if ((await wallet.debit(transaction)) === 'rejected') {
-        await abandon([...taken, transaction])
-        throw new FortunaError('debit-rejected', 'The wallet rejected the stake')
-      }
-      // recover() may have refunded while the debit was still on its way.
-      if ((await storage.saveIntent(intent)) === 'abandoned') {
-        await wallet.refund(transaction)
-        await abandon(taken)
-        throw refunded()
-      }
-      taken.push(transaction)
-    }
-    return 'ok'
-  }
-
-  function transaction(context: StepContext, player: PlayerId, kind: string, amount: bigint) {
-    const { roundId, requestId, currency } = context
-    const txId = `${roundId}:${player}:${requestId}:${kind}`
-    return { txId, roundId, player, amount, currency }
-  }
-
-  function transactions(context: StepContext, amounts: Amounts, kind: string): Transaction[] {
-    return Object.entries(amounts)
+  function credits({ roundId, snapshot }: RoundRecord, step: Step): Transaction[] {
+    return Object.entries(step.payouts)
       .filter(([, amount]) => amount > 0n)
-      .map(([player, amount]) => transaction(context, player, kind, amount))
+      .map(([player, amount]) => ({
+        txId: `${roundId}:${player}:${step.requestId}:credit`,
+        roundId,
+        player,
+        amount,
+        currency: snapshot.currency,
+      }))
   }
 
   function view(record: RoundRecord, player: PlayerId, step?: Step): RoundView {
@@ -184,6 +107,7 @@ export function createEngine(options: EngineOptions): Engine {
       private: snapshot.state.private[player],
       events,
       payouts: step?.payouts ?? {},
+      credits: step ? credits(record, step) : [],
     }
     if (proof) {
       result.proof = proof
@@ -202,52 +126,77 @@ export function createEngine(options: EngineOptions): Engine {
     return view(await findRecord(roundId), player, step)
   }
 
-  async function repeatedResult(roundId: string, request: RequestIdentity, player: PlayerId) {
-    const result = await earlierResult(roundId, request, player)
-    if (!result) {
-      throw new FortunaError('conflict', 'The request is still being applied. Try again')
-    }
-    return result
-  }
-
-  async function save(
-    record: RoundRecord,
-    step: Step,
-    context: StepContext,
-    debits: readonly Transaction[],
-  ) {
-    const credits = transactions(context, step.payouts, 'credit')
-    const result = await storage.commit({
-      record,
-      step,
-      credits,
-      intentTxIds: debits.map((item) => item.txId),
-      claimCreditsUntil: clock() + CLAIM_MS,
-    })
-    if (result === 'ok') {
-      await send(credits.map((transaction) => ({ kind: 'credit', transaction })))
-    }
-    return result
-  }
-
   function stepFrom(applied: Applied, details: Omit<Step, 'events' | 'payouts'>): Step {
     return { ...details, events: applied.events, payouts: applied.payouts }
   }
 
-  async function start(request: StartRequest): Promise<RoundView> {
-    const game = findGame(request.gameId)
-    const { requestId, currency, bets } = request
-    checkId('requestId', requestId)
-    checkId('currency', currency)
-    const players = Object.keys(bets)
-    players.forEach((player) => checkId('player id', player))
-    const [firstPlayer = ''] = players
+  function checkStakes(required: Amounts, given: Amounts): void {
+    const players = new Set([...Object.keys(required), ...Object.keys(given)])
+    for (const player of players) {
+      checkStake(required[player] ?? 0n, given[player] ?? 0n, player)
+    }
+  }
+
+  function checkStake(required: MinorUnits, given: MinorUnits, player: PlayerId): void {
+    if (required !== given) {
+      throw new FortunaError(
+        'wrong-stake',
+        `Player ${player} must be charged ${required} but ${given} was reported`,
+      )
+    }
+  }
+
+  function roundIdFor(game: AnyGame, players: readonly string[], requestId: string): string {
     // Sorted, so a retry that lists the players in another order finds the same round.
-    const roundId = sha256(JSON.stringify([game.id, players.toSorted(), requestId])).slice(0, 32)
-    const { mode: chosenMode, input } = request
+    return sha256(JSON.stringify([game.id, players.toSorted(), requestId])).slice(0, 32)
+  }
+
+  async function setupFor(request: StartQuote, requestId: string) {
+    const game = findGame(request.gameId)
+    checkId('currency', request.currency)
+    const players = Object.keys(request.bets)
+    players.forEach((player) => checkId('player id', player))
+    const roundId = roundIdFor(game, players, requestId)
+    const mode = request.mode ?? Object.keys(game.modes)[0] ?? ''
+    const setup = checkSetup(game, {
+      roundId,
+      players,
+      mode,
+      bets: request.bets,
+      currency: request.currency,
+      input: request.input,
+    })
+    return { game, setup, players, roundId, mode }
+  }
+
+  async function quoteStart(request: StartQuote): Promise<Amounts> {
+    const { game, setup, mode } = await setupFor(request, 'quote')
+    const empty = newSnapshot(game, setup, '', tableFor(game.id, mode))
+    return openingStakes(game, empty, clock())
+  }
+
+  async function quoteAct(request: ActQuote): Promise<MinorUnits> {
+    const record = await findRecord(request.roundId)
+    const game = findGame(record.gameId)
+    const step = {
+      action: request.action,
+      player: request.player,
+      input: request.input ?? null,
+      now: clock(),
+    }
+    return stakeFor(game, record.snapshot, step)
+  }
+
+  async function start(request: StartRequest): Promise<RoundView> {
+    const { requestId, currency, bets, staked } = request
+    checkId('requestId', requestId)
+    const { game, setup, players, roundId, mode } = await setupFor(request, requestId)
+    const [firstPlayer = ''] = players
     const identity = {
       requestId,
-      fingerprint: sha256(stableEncode({ bets, currency, mode: chosenMode, input })),
+      fingerprint: sha256(
+        stableEncode({ bets, staked, currency, mode: request.mode, input: request.input }),
+      ),
     }
 
     const earlier = await earlierResult(roundId, identity, firstPlayer)
@@ -255,33 +204,13 @@ export function createEngine(options: EngineOptions): Engine {
       return earlier
     }
 
-    const mode = request.mode ?? Object.keys(game.modes)[0] ?? ''
-    const setup = checkSetup(game, {
-      roundId,
-      players,
-      mode,
-      bets,
-      currency,
-      input: request.input,
-    })
     const { seed, proof } = await random({ gameId: game.id, roundId, players })
     const table = tableFor(game.id, mode)
     const empty = newSnapshot(game, setup, Buffer.from(seed).toString('hex'), table)
     const now = clock()
     const stakes = openingStakes(game, empty, now)
-    const context = { roundId, requestId, currency }
-    const debits = transactions(context, stakes, 'debit')
-    if ((await debit(debits, identity)) === 'duplicate') {
-      return repeatedResult(roundId, identity, firstPlayer)
-    }
-
-    let applied: Applied
-    try {
-      applied = applyStart(game, empty, stakes, now, table)
-    } catch (error) {
-      await abandon(debits)
-      throw error
-    }
+    checkStakes(stakes, staked)
+    const applied = applyStart(game, empty, stakes, now, table)
 
     const record: RoundRecord = {
       roundId,
@@ -306,7 +235,7 @@ export function createEngine(options: EngineOptions): Engine {
       fingerprint: identity.fingerprint,
     })
 
-    const result = await save(record, step, context, debits)
+    const result = await storage.commit({ record, step })
     if (result === 'ok') {
       return view(record, firstPlayer, step)
     }
@@ -314,7 +243,6 @@ export function createEngine(options: EngineOptions): Engine {
     if (twin) {
       return twin
     }
-    await abandon(debits)
     if (result === 'seed-rotated') {
       throw new FortunaError('conflict', 'The server seed was rotated. Send a new requestId')
     }
@@ -322,12 +250,14 @@ export function createEngine(options: EngineOptions): Engine {
   }
 
   async function act(request: ActRequest): Promise<RoundView> {
-    const { roundId, requestId, player, action } = request
+    const { roundId, requestId, player, action, staked } = request
     checkId('requestId', requestId)
     checkId('player id', player)
     const input = request.input ?? null
-    const identity = { requestId, fingerprint: sha256(stableEncode({ action, player, input })) }
-    let debits: Transaction[] = []
+    const identity = {
+      requestId,
+      fingerprint: sha256(stableEncode({ action, player, input, staked })),
+    }
 
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       const record = await findRecord(roundId)
@@ -338,29 +268,11 @@ export function createEngine(options: EngineOptions): Engine {
 
       const game = findGame(record.gameId)
       if (record.gameVersion !== game.version || record.mathHash !== mathHash(game)) {
-        await abandon(debits)
         throw new FortunaError('unsupported', 'The round was started on another game version')
       }
-      const context = { roundId, requestId, currency: record.snapshot.currency }
       const stepRequest = { action, player, input, now: clock() }
-
-      let applied: Applied
-      try {
-        const stake = stakeFor(game, record.snapshot, stepRequest)
-        if (debits.length === 0 && stake > 0n) {
-          debits = transactions(context, { [player]: stake }, 'debit')
-          if ((await debit(debits, identity)) === 'duplicate') {
-            return repeatedResult(roundId, identity, player)
-          }
-        }
-        if (stake !== (debits[0]?.amount ?? 0n)) {
-          throw new FortunaError('conflict', 'The stake changed while the step was applied')
-        }
-        applied = applyAction(game, record.snapshot, stepRequest)
-      } catch (error) {
-        await abandon(debits)
-        throw error
-      }
+      checkStake(stakeFor(game, record.snapshot, stepRequest), staked, player)
+      const applied = applyAction(game, record.snapshot, stepRequest)
 
       const revision = record.revision + 1
       const next = {
@@ -376,29 +288,21 @@ export function createEngine(options: EngineOptions): Engine {
         ...stepRequest,
         fingerprint: identity.fingerprint,
       })
-      const result = await save(next, step, context, debits)
-      if (result === 'ok') {
+      if ((await storage.commit({ record: next, step })) === 'ok') {
         return view(next, player, step)
-      }
-      if (result === 'abandoned') {
-        throw refunded()
       }
       await backOff(attempt)
     }
-    // The stake stays pending so the same request can be retried. recover() refunds it otherwise.
     throw new FortunaError('conflict', 'The round kept changing. Try again')
   }
 
   return {
     start,
     act,
+    quoteStart,
+    quoteAct,
     async view(roundId, player) {
       return view(await findRecord(roundId), player)
-    },
-    async recover(olderThanMs) {
-      await abandonStaleIntents(clock() - olderThanMs)
-      await sendUnclaimedCalls()
-      await storage.purgeAbandoned(clock() - retentionMs)
     },
   }
 }

@@ -7,13 +7,12 @@ import {
   localSource,
   mathHash,
   memoryStorage,
-  memoryWallet,
   ratio,
   replay,
   verifyFairRound,
   provablyFairSource,
 } from '../src/index.ts'
-import type { Debit, GameOverrides, TestTypes } from './types.ts'
+import type { GameOverrides, TestTypes } from './types.ts'
 
 const builder = gameBuilder<TestTypes>()
 
@@ -40,104 +39,89 @@ function testGame(overrides: GameOverrides = {}) {
   })
 }
 
-const START = 1_000_000n
-const base = { gameId: 'test', requestId: 'r', bets: { ann: 10n }, currency: 'EUR' }
+const base = {
+  gameId: 'test',
+  requestId: 'r',
+  bets: { ann: 10n },
+  staked: { ann: 10n },
+  currency: 'EUR',
+}
 
 function setUp() {
   const game = testGame()
   const storage = memoryStorage()
-  const wallet = memoryWallet({ ann: START, bob: START })
-  const options = { games: [game], storage, wallet, random: localSource }
-  return { game, storage, wallet, options, engine: createEngine(options) }
+  const options = { games: [game], storage, random: localSource }
+  return { game, storage, options, engine: createEngine(options) }
 }
 
-// A wallet whose debit waits until the test releases it.
-function held(debit: Debit) {
-  const waiting: (() => void)[] = []
-  return {
-    release: () => waiting.splice(0).forEach((go) => go()),
-    debit: async (...args: Parameters<Debit>) => {
-      await new Promise<void>((resolve) => waiting.push(resolve))
-      return debit(...args)
-    },
-  }
-}
-
-const tick = () => new Promise((resolve) => setTimeout(resolve, 10))
-
-describe('money', () => {
-  test('a retry with a bigger bet is refused', async () => {
-    const { options, wallet } = setUp()
-    let timesOut = true
-    const debit: Debit = async (transaction) => {
-      const result = await wallet.debit(transaction)
-      if (timesOut) {
-        timesOut = false
-        throw new Error('timeout')
-      }
-      return result
-    }
-    const engine = createEngine({ ...options, wallet: { ...wallet, debit } })
-
-    await expect(engine.start(base)).rejects.toThrow('timeout')
-
-    await expect(engine.start({ ...base, bets: { ann: 100_000n } })).rejects.toThrow('different')
-    await engine.recover(-1000)
-    expect(wallet.balance('ann')).toBe(START)
-  })
-
-  test('a debit that lands after recover is not kept', async () => {
-    const { options, wallet } = setUp()
-    const slow = held(wallet.debit)
-    const engine = createEngine({ ...options, wallet: { ...wallet, debit: slow.debit } })
-    const starting = engine.start(base).catch((error: Error) => error.message)
-    await tick()
-
-    await engine.recover(-1000)
-    slow.release()
-
-    expect(await starting).toContain('rejected')
-    await engine.recover(-1000)
-    expect(wallet.balance('ann')).toBe(START)
-  })
-
-  test('one twin being rejected does not cost the player', async () => {
-    const { options, wallet, engine } = setUp()
+describe('stakes and credits', () => {
+  test('quotes what to take before a call', async () => {
+    const { engine } = setUp()
     const { roundId } = await engine.start(base)
-    const rejecting = held(async () => 'rejected')
-    const working = held(wallet.debit)
-    const request = { roundId, player: 'ann', action: 'raise', requestId: 'a' }
-    const first = createEngine({ ...options, wallet: { ...wallet, debit: rejecting.debit } })
-    const second = createEngine({ ...options, wallet: { ...wallet, debit: working.debit } })
-    const results = [first.act(request), second.act(request)].map((result) => result.catch(String))
-    await tick()
 
-    rejecting.release()
-    await results[0]
-    working.release()
-    await results[1]
-    await engine.recover(-1000)
-
-    expect(wallet.balance('ann')).toBe(START - 10n)
+    expect(
+      await engine.quoteStart({ gameId: 'test', bets: { ann: 10n }, currency: 'EUR' }),
+    ).toEqual({
+      ann: 10n,
+    })
+    expect(await engine.quoteAct({ roundId, player: 'ann', action: 'raise' })).toBe(10n)
+    expect(await engine.quoteAct({ roundId, player: 'ann', action: 'wait' })).toBe(0n)
   })
 
-  test('a payout that keeps failing does not block others', async () => {
-    const { options, wallet } = setUp()
-    const credit: typeof wallet.credit = async (transaction) => {
-      if (transaction.player === 'bob') {
-        throw new Error('down')
-      }
-      return wallet.credit(transaction)
-    }
-    const engine = createEngine({ ...options, wallet: { ...wallet, credit } })
+  test('refuses a start or an action whose stake does not match', async () => {
+    const { engine } = setUp()
 
-    for (const player of ['bob', 'ann']) {
-      const { roundId } = await engine.start({ ...base, bets: { [player]: 10n } })
-      await engine.act({ roundId, player, action: 'win', requestId: 'a' })
-    }
+    await expect(engine.start({ ...base, staked: { ann: 9n } })).rejects.toThrow(
+      'must be charged 10',
+    )
+    const { roundId } = await engine.start(base)
+    const raise = { roundId, player: 'ann', action: 'raise', requestId: 'a', staked: 0n }
+    await expect(engine.act({ ...raise, staked: 0n })).rejects.toThrow('must be charged 10')
+    await expect(engine.act({ ...raise, staked: 10n })).resolves.toBeDefined()
+  })
 
-    await expect(engine.recover(1000)).resolves.toBeUndefined()
-    expect(wallet.balance('ann')).toBe(START + 10n)
+  test('a paid player gets credits with a txId that never changes', async () => {
+    const { engine } = setUp()
+    const { roundId } = await engine.start(base)
+    const win = { roundId, player: 'ann', action: 'win', requestId: 'a', staked: 0n }
+
+    const first = await engine.act(win)
+    const again = await engine.act(win)
+
+    expect(first.credits).toHaveLength(1)
+    expect(first.credits[0]).toMatchObject({ player: 'ann', amount: 20n, currency: 'EUR' })
+    expect(again.credits).toEqual(first.credits)
+  })
+
+  test('a lost round has no credits', async () => {
+    const { engine } = setUp()
+    const { roundId } = await engine.start(base)
+
+    const view = await engine.act({
+      roundId,
+      player: 'ann',
+      action: 'wait',
+      requestId: 'a',
+      staked: 0n,
+    })
+
+    expect(view.credits).toEqual([])
+  })
+
+  test('a repeated start returns the same round and credits', async () => {
+    const { engine } = setUp()
+
+    const first = await engine.start(base)
+    const second = await engine.start(base)
+
+    expect(second).toEqual(first)
+  })
+
+  test('a retry with a different stake is a different request', async () => {
+    const { engine } = setUp()
+    await engine.start(base)
+
+    await expect(engine.start({ ...base, staked: { ann: 9n } })).rejects.toThrow()
   })
 })
 
@@ -149,7 +133,7 @@ describe('hostile requests', () => {
 
       await expect(engine.start({ ...base, mode: name })).rejects.toThrow('Unknown mode')
       const { roundId } = await engine.start(base)
-      const action = { roundId, player: 'ann', action: name, requestId: 'a' }
+      const action = { roundId, player: 'ann', action: name, requestId: 'a', staked: 0n }
       await expect(engine.act(action)).rejects.toThrow('Unknown action')
     },
   )
@@ -157,7 +141,10 @@ describe('hostile requests', () => {
   test('a player id that is a built in property is refused', async () => {
     const { engine } = setUp()
 
-    const request = { ...base, bets: { constructor: 10n } as Record<string, bigint> }
+    const request = {
+      ...base,
+      bets: { constructor: 10n } as Record<string, bigint>,
+    }
 
     await expect(engine.start(request)).rejects.toThrow('Invalid player id')
   })
@@ -165,77 +152,37 @@ describe('hostile requests', () => {
   test('input is refused where none is expected', async () => {
     const { engine } = setUp()
     const { roundId } = await engine.start(base)
-    const request = { roundId, player: 'ann', action: 'wait', requestId: 'a' }
+    const request = { roundId, player: 'ann', action: 'wait', requestId: 'a', staked: 0n }
 
     await expect(engine.act({ ...request, input: { $bigint: 'x' } })).rejects.toThrow('no input')
     await expect(engine.act(request)).resolves.toBeDefined()
   })
 
   test('the player order of a retry does not matter', async () => {
-    const { engine, wallet } = setUp()
+    const { engine } = setUp()
 
-    const first = await engine.start({ ...base, bets: { ann: 10n, bob: 10n } })
-    const second = await engine.start({ ...base, bets: { bob: 10n, ann: 10n } })
+    const first = await engine.start({
+      ...base,
+      bets: { ann: 10n, bob: 10n },
+      staked: { ann: 10n, bob: 10n },
+    })
+    const second = await engine.start({
+      ...base,
+      bets: { bob: 10n, ann: 10n },
+      staked: { bob: 10n, ann: 10n },
+    })
 
     expect(second.roundId).toBe(first.roundId)
-    expect(wallet.balance('bob')).toBe(START - 10n)
   })
 
   test('a requestId can not be reused for something else', async () => {
     const { engine } = setUp()
     const { roundId } = await engine.start(base)
-    await engine.act({ roundId, player: 'ann', action: 'wait', requestId: 'a' })
+    await engine.act({ roundId, player: 'ann', action: 'wait', requestId: 'a', staked: 0n })
 
-    const other = engine.act({ roundId, player: 'ann', action: 'win', requestId: 'a' })
+    const other = engine.act({ roundId, player: 'ann', action: 'win', requestId: 'a', staked: 0n })
 
     await expect(other).rejects.toThrow('different request')
-  })
-})
-
-describe('recovery', () => {
-  test('two instances do not send the same payout', async () => {
-    const { options, wallet, storage } = setUp()
-    let now = 0
-    let isDown = true
-    let sent = 0
-    const credit: typeof wallet.credit = async (transaction) => {
-      if (isDown) {
-        throw new Error('down')
-      }
-      sent++
-      return wallet.credit(transaction)
-    }
-    const shared = { ...options, storage, clock: () => now, wallet: { ...wallet, credit } }
-    const engine = createEngine(shared)
-    const { roundId } = await engine.start(base)
-    await engine.act({ roundId, player: 'ann', action: 'win', requestId: 'a' })
-
-    isDown = false
-    now = 60_000
-    await Promise.all([engine.recover(1000), createEngine(shared).recover(1000)])
-
-    expect(sent).toBe(1)
-    expect(wallet.balance('ann')).toBe(START + 10n)
-  })
-
-  test('old abandoned intents are forgotten and still can not be charged', async () => {
-    const { options, wallet } = setUp()
-    let now = 0
-    const slow = held(wallet.debit)
-    const clock = () => now
-    const engine = createEngine({ ...options, clock, wallet: { ...wallet, debit: slow.debit } })
-    const starting = engine.start(base).catch(String)
-    await tick()
-    now = 60_000
-    await engine.recover(1000)
-    slow.release()
-    await starting
-
-    now = 100_000_000
-    await engine.recover(1000)
-
-    await expect(createEngine({ ...options, clock }).start(base)).rejects.toThrow('rejected')
-    expect(wallet.balance('ann')).toBe(START)
   })
 })
 
@@ -261,7 +208,7 @@ describe('verification', () => {
   test('notices changed totals and missing steps', async () => {
     const { engine, storage, game } = setUp()
     const { roundId } = await engine.start(base)
-    await engine.act({ roundId, player: 'ann', action: 'wait', requestId: 'a' })
+    await engine.act({ roundId, player: 'ann', action: 'wait', requestId: 'a', staked: 0n })
     const record = (await storage.load(roundId))!
     const steps = await storage.steps(roundId)
     const { seed } = record.snapshot
@@ -277,7 +224,7 @@ describe('verification', () => {
     const engine = createEngine({ ...options, random: provablyFairSource(storage) })
     const before = await storage.commitment('ann')
     const { roundId } = await engine.start(base)
-    await engine.act({ roundId, player: 'ann', action: 'win', requestId: 'a' })
+    await engine.act({ roundId, player: 'ann', action: 'win', requestId: 'a', staked: 0n })
     const record = (await storage.load(roundId))!
     const steps = await storage.steps(roundId)
     const rotation = await storage.rotate('ann', 'mine')

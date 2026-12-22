@@ -27,6 +27,7 @@
   "dependencies": {
     "@fastify/static": "^11.0.0",
     "@fortuna/core": "workspace:*",
+    "@fortuna/server": "workspace:*",
     "@fortuna/simulator": "workspace:*",
     "@fortuna/tables": "workspace:*",
     "fastify": "^5.12.10",

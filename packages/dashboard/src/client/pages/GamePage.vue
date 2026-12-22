@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useGames, useRunActions, useRuns } from '../api.ts'
 import CompareRuns from '../components/CompareRuns.vue'
+import LivePanel from '../components/LivePanel.vue'
 import RunForm from '../components/RunForm.vue'
 import RunList from '../components/RunList.vue'
 import TableEditor from '../components/TableEditor.vue'
@@ -37,6 +38,7 @@ const compared = computed(() => {
     <h1 class="text-xl font-semibold">{{ game.id }}</h1>
     <RunForm :key="game.id" :game="game" />
     <RunList :runs="numbered" :selected="selected" @toggle="toggle" @cancel="cancel" />
+    <LivePanel :game-id="game.id" :runs="gameRuns" />
     <CompareRuns v-if="compared.length" :runs="compared" />
     <TableEditor v-if="!game.actions.length && !game.takesInput" :key="game.id" :game="game" />
   </template>

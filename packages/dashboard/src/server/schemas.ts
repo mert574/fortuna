@@ -57,3 +57,9 @@ export const publishTableSchema = z.strictObject({
   weights,
   note: z.string().max(500),
 })
+
+export const pauseSchema = z.object({
+  scope: z.enum(['GAME', 'PLAYER']),
+  target: z.string().min(1),
+  reason: z.string().min(1),
+})

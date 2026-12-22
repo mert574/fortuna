@@ -1,8 +1,6 @@
-import { decode, type Intent, type RoundRecord, type Step } from '@fortuna/core'
+import { decode, type RoundRecord, type Step } from '@fortuna/core'
 import { commit } from './commit.ts'
-import { abandonIntent, saveIntent } from './intents.ts'
 import { migrate } from './migrate.ts'
-import { claimCalls } from './outbox.ts'
 import { commitment, rotate, takeNonce } from './seeds.ts'
 import type { Database, SqlStorage } from './types.ts'
 
@@ -37,31 +35,6 @@ export async function sqlStorage(db: Database, schema?: string): Promise<SqlStor
       return row ? decode<Step>(row.step) : undefined
     },
     commit: (change) => commit(db, change),
-    saveIntent: (intent) => saveIntent(db, intent),
-    abandonIntent: (txId, claimedUntil) => abandonIntent(db, txId, claimedUntil),
-    async intentsOlderThan(time, limit) {
-      const rows = await db
-        .selectFrom('fortuna_intents')
-        .select('intent')
-        .where('status', '=', 'pending')
-        .where('created_at', '<', time)
-        .orderBy('created_at')
-        .limit(limit)
-        .execute()
-      return rows.map((row) => decode<Intent>(row.intent))
-    },
-    async purgeAbandoned(createdBefore) {
-      await db
-        .deleteFrom('fortuna_intents')
-        .where('status', '=', 'abandoned')
-        .where('created_at', '<', createdBefore)
-        .where('tx_id', 'not in', db.selectFrom('fortuna_outbox').select('tx_id'))
-        .execute()
-    },
-    claimCalls: (claim) => claimCalls(db, claim),
-    async markSent(call) {
-      await db.deleteFrom('fortuna_outbox').where('tx_id', '=', call.transaction.txId).execute()
-    },
     takeNonce: (player) => takeNonce(db, player),
     commitment: (player) => commitment(db, player),
     rotate: (player, clientSeed) => rotate(db, player, clientSeed),

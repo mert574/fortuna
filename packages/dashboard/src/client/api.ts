@@ -6,6 +6,7 @@ import type {
   ScenarioResult,
   TableRequest,
 } from '@fortuna/simulator'
+import type { LiveControl, LiveControls, LiveStats } from '@fortuna/server'
 import type { SolveResult, TableVersion } from '@fortuna/tables'
 import type { TableDraft } from '../server/types.ts'
 import type { SolveRequest, TableSummary } from './types.ts'
@@ -13,6 +14,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, type MaybeRefOrGetter, toValue } from 'vue'
 
 const POLL_MS = 500
+const LIVE_POLL_MS = 2000
 
 async function call<Result>(path: string, body?: unknown): Promise<Result> {
   const init: RequestInit = {}
@@ -100,5 +102,31 @@ export function usePublishTable() {
     const version = await call<TableVersion>(`tables/drafts/${draftId}/publish`, { weights, note })
     await queries.invalidateQueries({ queryKey: ['tables'] })
     return version
+  }
+}
+
+export interface LiveState {
+  connected: boolean
+  stats?: LiveStats
+  controls?: LiveControls
+}
+
+export function useLive() {
+  return useQuery({
+    queryKey: ['live'],
+    queryFn: () => call<LiveState>('live'),
+    refetchInterval: LIVE_POLL_MS,
+  })
+}
+
+export function useLiveActions() {
+  const queries = useQueryClient()
+  async function send(action: 'pause' | 'resume', gameId: string, reason: string) {
+    await call<LiveControl>(`live/${action}`, { scope: 'GAME', target: gameId, reason })
+    await queries.invalidateQueries({ queryKey: ['live'] })
+  }
+  return {
+    pause: (gameId: string, reason: string) => send('pause', gameId, reason),
+    resume: (gameId: string, reason: string) => send('resume', gameId, reason),
   }
 }

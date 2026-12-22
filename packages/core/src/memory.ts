@@ -5,13 +5,8 @@ import type {
   Commit,
   CommitResult,
   FairStorage,
-  Intent,
   SeedCommitment,
   SeedPair,
-  MemoryWallet,
-  MinorUnits,
-  PendingCall,
-  QueuedCall,
   PlayerId,
   RoundRecord,
   Step,
@@ -37,9 +32,6 @@ export function memoryStorage(): FairStorage {
   const seeds = new Map<PlayerId, SeedPair>()
   const rounds = new Map<string, string>()
   const steps = new Map<string, string[]>()
-  const intents = new Map<string, Intent>()
-  const abandoned = new Map<string, number>()
-  const calls = new Map<string, QueuedCall>()
 
   function stepsOf(roundId: string): Step[] {
     return (steps.get(roundId) ?? []).map((text) => decode<Step>(text))
@@ -72,12 +64,9 @@ export function memoryStorage(): FairStorage {
       )
   }
 
-  function check({ record, step, intentTxIds }: Commit): CommitResult {
+  function check({ record, step }: Commit): CommitResult {
     if (stepsOf(record.roundId).some((item) => item.requestId === step.requestId)) {
       return 'duplicate'
-    }
-    if (intentTxIds.some((txId) => !intents.has(txId))) {
-      return 'abandoned'
     }
     if (isSeedRotated(record)) {
       return 'seed-rotated'
@@ -106,63 +95,10 @@ export function memoryStorage(): FairStorage {
       if (result !== 'ok') {
         return result
       }
-      const { record, step, credits, intentTxIds, claimCreditsUntil } = change
+      const { record, step } = change
       rounds.set(record.roundId, encode(record))
       steps.set(record.roundId, [...(steps.get(record.roundId) ?? []), encode(step)])
-      for (const transaction of credits) {
-        const call: PendingCall = { kind: 'credit', transaction }
-        calls.set(transaction.txId, { call, claimedUntil: claimCreditsUntil })
-      }
-      for (const txId of intentTxIds) {
-        intents.delete(txId)
-      }
       return 'ok'
-    },
-    async saveIntent(intent) {
-      const { txId } = intent.transaction
-      if (abandoned.has(txId)) {
-        return 'abandoned'
-      }
-      if (stepsOf(intent.transaction.roundId).some((s) => s.requestId === intent.requestId)) {
-        return 'duplicate'
-      }
-      const existing = intents.get(txId)
-      if (existing && existing.fingerprint !== intent.fingerprint) {
-        return 'mismatch'
-      }
-      intents.set(txId, intent)
-      return 'ok'
-    },
-    async abandonIntent(txId, claimedUntil) {
-      const intent = intents.get(txId)
-      if (!intent) {
-        return undefined
-      }
-      const refund: PendingCall = { kind: 'refund', transaction: intent.transaction }
-      intents.delete(txId)
-      abandoned.set(txId, intent.createdAt)
-      calls.set(txId, { call: refund, claimedUntil })
-      return refund
-    },
-    async intentsOlderThan(time, limit) {
-      return [...intents.values()].filter((intent) => intent.createdAt < time).slice(0, limit)
-    },
-    async purgeAbandoned(createdBefore) {
-      for (const [txId, createdAt] of abandoned) {
-        if (createdAt < createdBefore && !calls.has(txId)) {
-          abandoned.delete(txId)
-        }
-      }
-    },
-    async claimCalls({ now, until, limit }) {
-      const free = [...calls.values()]
-        .filter((queued) => queued.claimedUntil <= now)
-        .slice(0, limit)
-      free.forEach((queued) => (queued.claimedUntil = until))
-      return free.map((queued) => queued.call)
-    },
-    async markSent(call) {
-      calls.delete(call.transaction.txId)
     },
     async takeNonce(player) {
       const current = seedsOf(player)
@@ -186,48 +122,6 @@ export function memoryStorage(): FairStorage {
       }
       seeds.set(player, next)
       return { revealedServerSeed: current.serverSeed, next: commitmentOf(next) }
-    },
-  }
-}
-
-export function memoryWallet(openingBalances: Record<PlayerId, MinorUnits>): MemoryWallet {
-  const balances = new Map(Object.entries(openingBalances))
-  const debits = new Map<string, MinorUnits>()
-  const settled = new Set<string>()
-  const refunded = new Set<string>()
-
-  function add(player: PlayerId, amount: MinorUnits): void {
-    balances.set(player, (balances.get(player) ?? 0n) + amount)
-  }
-
-  return {
-    balance: (player) => balances.get(player) ?? 0n,
-    async debit({ txId, player, amount }) {
-      if (refunded.has(txId)) {
-        return 'rejected'
-      }
-      if (debits.has(txId)) {
-        return 'ok'
-      }
-      if ((balances.get(player) ?? 0n) < amount) {
-        return 'rejected'
-      }
-      add(player, -amount)
-      debits.set(txId, amount)
-      return 'ok'
-    },
-    async credit({ txId, player, amount }) {
-      if (!settled.has(txId)) {
-        settled.add(txId)
-        add(player, amount)
-      }
-    },
-    async refund({ txId, player }) {
-      if (refunded.has(txId)) {
-        return
-      }
-      refunded.add(txId)
-      add(player, debits.get(txId) ?? 0n)
     },
   }
 }

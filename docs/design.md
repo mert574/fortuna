@@ -10,7 +10,7 @@ The types in `packages/core/src` are the contract. The games in `packages/exampl
 - Game code is synchronous. It gets randomness from `ctx.rng` and time from `ctx.now`.
 - Money is a `bigint` in the smallest unit. Multipliers are exact ratios. Payouts round down.
 - Events are the output a frontend plays.
-- Extra money is declared with `extraStake` so the engine can debit it before the action runs.
+- Extra money is declared with `extraStake`. The engine tells the operator how much to take first.
 - Timers run actions marked `timerOnly`. Players can't call them. Timers due at the same moment run
   in the order they were set.
 
@@ -23,25 +23,31 @@ instance continues from the same position.
 This suits provably fair well. A source that must produce every single number itself doesn't fit
 and would need a change here.
 
+## Money
+
+Fortuna never moves money. The operator's backend does, and Fortuna checks and records it.
+
+- **Before a call.** The operator asks `quoteStart` or `quoteAct` for the stake, takes it from the
+  player and passes the amount as `staked`. A call whose `staked` doesn't match is refused with
+  `wrong-stake` and nothing is kept.
+- **After a call.** The reply has `credits`, one per paid player. The operator pays them.
+- **Retries.** A repeated `requestId` returns the earlier result with the same credits. A credit's
+  `txId` is built from the round, player and request, so it never changes and the operator can skip
+  credits it has already paid. If a call fails, nothing is kept and the operator gives the stake back.
+
+Both sides dedupe by id, so a crash between taking a stake and calling Fortuna, or between a reply
+and the payout, ends with the money in one place once the operator repeats the request.
+
 ## Applying a step
 
 1. Load the round. A repeated `requestId` returns the earlier result.
 2. Check `isAllowed` and the input schema.
-3. If there is a stake, save an intent and then call `wallet.debit`.
+3. Check that `staked` matches the stake the game needs.
 4. Run the action on a copy of the state. If it throws, nothing is kept.
-5. Commit the record, the step and the pending credits in one transaction. The commit uses up the
-   intent.
-6. Send the pending wallet calls. They are retried with the same `txId`.
+5. Commit the record and the step in one transaction. The commit fails if the revision moved. The
+   loser reloads and checks again.
 
 A retry must be the same request. A `requestId` reused for something else is rejected.
-
-The wallet must reject a debit whose `txId` it has already refunded, because a slow debit can
-arrive after its refund.
-
-A stake that can't be committed is abandoned. That turns its intent into a pending refund, and its
-`txId` can never be used again. `engine.recover` does this for intents left behind by a crash.
-
-`txId` is built from the round, player and request so it never changes on retry.
 
 ## Provably fair
 
@@ -81,8 +87,6 @@ migration history. On Postgres the tables also live in their own `fortuna` schem
 |---|---|---|
 | fortuna_rounds | roundId | record, revision, status, snapshot |
 | fortuna_steps | roundId, revision | action, player, input, time |
-| fortuna_intents | txId | stakes debited but not yet committed, or abandoned |
-| fortuna_outbox | txId | credits and refunds still to send |
 | fortuna_fair_seeds | player | server seed, client seed, nonce |
 | fortuna_leases | roundId | owner, token, expiry |
 | fortuna_timers | roundId, action, player | due time |
@@ -90,9 +94,37 @@ migration history. On Postgres the tables also live in their own `fortuna` schem
 Everything about a round is keyed by `roundId`, so tables can be partitioned by it. Nothing needs
 a transaction across rounds.
 
+## Server
+
+`fortuna-server` runs the engine behind gRPC so a backend in any language can use it. The contract is
+`packages/server/proto/fortuna.proto`.
+
+- **Calls.** `Start`, `Act` and `View` mirror the engine. Amounts are decimal strings. Game input and
+  state are JSON text. `Commitment` and `RotateSeed` are the provably fair calls.
+- **Money.** The calls follow the Money section above. `QuoteStart` and `QuoteAct` give the stake and
+  `Start` and `Act` return the credits. There is no wallet service to run.
+- **Auth.** An optional token is checked in the `authorization` metadata of every call.
+- **Pause.** A game or a player reference can be paused. A paused game refuses new rounds and rounds
+  already open can finish. A paused player can't start or act. Pauses survive a restart, and every pause
+  and resume is logged with who did it and why.
+- **Live stats.** Finished rounds are counted per game, mode and currency: RTP, win rate and the tags
+  the game sets (`context.tag`), which are the game specific metrics. The counters live in memory and
+  start again when the server restarts. Send rounds to ClickHouse with `--clickhouse` to keep them.
+- **Alerts.** When the RTP over the last 1000 rounds is more than four standard errors from the mode's
+  `targetRtp`, an alert goes to `Watch` streams and to the webhooks, signed with HMAC SHA-256. Pauses and
+  unexpected errors raise alerts too.
+- **Dashboard.** `--live host:port` shows the live numbers next to simulations and adds a pause button.
+
+```
+node packages/server/src/cli.ts path/to/games.ts
+```
+
+The Python client is in `clients/python`. A games module may also export `server` with settings such
+as `expectedRtp` and `alertRules`.
+
 ## Simulation
 
-The simulator plays rounds with the same game code but without storage, a wallet or state copies.
+The simulator plays rounds with the same game code but without storage or state copies.
 It uses a faster generator than real rounds. The mapping from random words to results is the same.
 
 - Payouts and stakes are measured in multiples of the base bet. RTP is total paid over total staked.

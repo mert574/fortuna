@@ -4,7 +4,7 @@ import {
   gameBuilder,
   localSource,
   memoryStorage,
-  memoryWallet,
+  memoryOperator,
   provablyFairSource,
   ratio,
   verifyFairRound,
@@ -72,9 +72,9 @@ describe.each(backends)('$name storage', ({ open }) => {
   async function setUp() {
     const storage = await open()
     opened.push(storage)
-    const wallet = memoryWallet({ ann: 1000n })
-    const options = { games: [counter], storage, wallet, random: localSource }
-    const engine = createEngine(options)
+    const options = { games: [counter], storage, random: localSource }
+    const engine = memoryOperator(createEngine(options), { ann: 1000n })
+    const wallet = engine
     const player = 'ann'
     const requestId = crypto.randomUUID()
     const round = await engine.start({
@@ -98,47 +98,32 @@ describe.each(backends)('$name storage', ({ open }) => {
     expect(wallet.balance(player)).toBe(1000n - 10n - 10n + 20n)
   })
 
-  test('the same request sent twice at once is charged once', async () => {
-    const { options, wallet, roundId, player } = await setUp()
-    const request = { roundId, player, action: 'add', requestId: 'a' }
+  test('the same request sent twice at once is applied once', async () => {
+    const { options, storage, roundId, player } = await setUp()
+    const request = { roundId, player, action: 'add', requestId: 'a', staked: 10n }
 
-    await Promise.all([createEngine(options).act(request), createEngine(options).act(request)])
+    const [first, second] = await Promise.all([
+      createEngine(options).act(request),
+      createEngine(options).act(request),
+    ])
 
-    expect(wallet.balance(player)).toBe(1000n)
+    expect(second.revision).toBe(first.revision)
+    expect(second.credits).toEqual(first.credits)
+    expect(await storage.steps(roundId)).toHaveLength(2)
   })
 
   test('two instances acting on one round both apply', async () => {
-    const { engine, options, wallet, roundId, player } = await setUp()
-    const other = createEngine(options)
+    const { engine, options, storage, roundId, player } = await setUp()
+    const first = createEngine(options)
+    const second = createEngine(options)
 
     await Promise.all([
-      engine.act({ roundId, player, action: 'add', requestId: 'a' }),
-      other.act({ roundId, player, action: 'add', requestId: 'b' }),
+      first.act({ roundId, player, action: 'add', requestId: 'a', staked: 10n }),
+      second.act({ roundId, player, action: 'add', requestId: 'b', staked: 10n }),
     ])
 
     expect((await engine.view(roundId, player)).public).toEqual({ count: 2 })
-    expect(wallet.balance(player)).toBe(1000n - 30n + 40n)
-  })
-
-  test('an abandoned stake is refunded and its request can not run', async () => {
-    const { storage, engine, wallet, roundId, player } = await setUp()
-    const txId = `${roundId}:${player}:a:debit`
-    const transaction = { txId, roundId, player, amount: 10n, currency: 'EUR' }
-    await storage.saveIntent({
-      transaction,
-      requestId: 'a',
-      fingerprint: 'f',
-      createdAt: Date.now() - 10_000,
-    })
-    await wallet.debit(transaction)
-
-    await engine.recover(1000)
-
-    expect(wallet.balance(player)).toBe(990n)
-    await expect(engine.act({ roundId, player, action: 'add', requestId: 'a' })).rejects.toThrow(
-      'refunded',
-    )
-    expect(wallet.balance(player)).toBe(990n)
+    expect(await storage.steps(roundId)).toHaveLength(3)
   })
 })
 
@@ -147,12 +132,10 @@ describe.each(backends.filter((backend) => backend.name !== 'memory'))(
   ({ open }) => {
     test('provably fair seeds give a round that verifies', async () => {
       const storage = (await open()) as SqlStorage
-      const engine = createEngine({
-        games: [counter],
-        storage,
-        wallet: memoryWallet({ ann: 1000n }),
-        random: provablyFairSource(storage),
-      })
+      const engine = memoryOperator(
+        createEngine({ games: [counter], storage, random: provablyFairSource(storage) }),
+        { ann: 1000n },
+      )
       const bets = { ann: 10n }
       const round = await engine.start({ gameId: 'counter', requestId: 'r', bets, currency: 'EUR' })
       const { roundId } = round
@@ -168,12 +151,10 @@ describe.each(backends.filter((backend) => backend.name !== 'memory'))(
 
     test('the server seed stays hidden while a round using it is open', async () => {
       const storage = (await open()) as SqlStorage
-      const engine = createEngine({
-        games: [counter],
-        storage,
-        wallet: memoryWallet({ ann: 1000n }),
-        random: provablyFairSource(storage),
-      })
+      const engine = memoryOperator(
+        createEngine({ games: [counter], storage, random: provablyFairSource(storage) }),
+        { ann: 1000n },
+      )
       const before = await storage.commitment('ann')
       const bets = { ann: 10n }
       const round = await engine.start({ gameId: 'counter', requestId: 'r', bets, currency: 'EUR' })

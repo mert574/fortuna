@@ -1,0 +1,197 @@
+syntax = "proto3";
+
+package fortuna.v1;
+
+// Amounts are decimal strings in the smallest unit of the currency.
+// Fortuna never moves money. The operator takes each stake before calling Start or Act, reports it
+// in `staked`, and pays the `credits` it gets back. Repeating a request_id returns the same credits,
+// and a tx_id never changes, so the operator can ignore credits it has already paid.
+// Game input and state are JSON text. Amounts inside them are strings too.
+
+service Fortuna {
+  rpc ListGames(Empty) returns (GameList);
+  rpc Start(StartRequest) returns (RoundView);
+  rpc Act(ActRequest) returns (RoundView);
+  rpc QuoteStart(QuoteStartRequest) returns (Quote);
+  rpc QuoteAct(QuoteActRequest) returns (Quote);
+  rpc View(ViewRequest) returns (RoundView);
+
+  // Provably fair seeds. These need a server started with fair seeds.
+  rpc Commitment(PlayerRequest) returns (SeedCommitment);
+  rpc RotateSeed(RotateRequest) returns (Rotation);
+
+  rpc Pause(PauseRequest) returns (ControlEntry);
+  rpc Resume(PauseRequest) returns (ControlEntry);
+  rpc Controls(Empty) returns (ControlState);
+
+  rpc Stats(Empty) returns (StatsReply);
+  rpc Watch(Empty) returns (stream Alert);
+}
+
+message Empty {}
+
+message Game {
+  string id = 1;
+  int32 version = 2;
+  repeated string modes = 3;
+}
+
+message GameList {
+  repeated Game games = 1;
+}
+
+message StartRequest {
+  string game_id = 1;
+  string request_id = 2;
+  string currency = 3;
+  map<string, string> bets = 4;
+  string mode = 5;
+  string input_json = 6;
+  // What the operator took from each player. It must match QuoteStart.
+  map<string, string> staked = 7;
+}
+
+message QuoteStartRequest {
+  string game_id = 1;
+  string currency = 2;
+  map<string, string> bets = 3;
+  string mode = 4;
+  string input_json = 5;
+}
+
+message QuoteActRequest {
+  string round_id = 1;
+  string player = 2;
+  string action = 3;
+  string input_json = 4;
+}
+
+// The stake to take before the call. QuoteStart fills `stakes`, QuoteAct fills `stake`.
+message Quote {
+  map<string, string> stakes = 1;
+  string stake = 2;
+}
+
+message ActRequest {
+  string round_id = 1;
+  string request_id = 2;
+  string player = 3;
+  string action = 4;
+  string input_json = 5;
+  // What the operator took for this action. It must match QuoteAct.
+  string staked = 6;
+}
+
+message ViewRequest {
+  string round_id = 1;
+  string player = 2;
+}
+
+message PlayerRequest {
+  string player = 1;
+}
+
+message RotateRequest {
+  string player = 1;
+  string client_seed = 2;
+}
+
+message SeedCommitment {
+  string server_seed_hash = 1;
+  string next_server_seed_hash = 2;
+  string client_seed = 3;
+  int64 nonce = 4;
+}
+
+message Rotation {
+  string revealed_server_seed = 1;
+  SeedCommitment next = 2;
+}
+
+message Event {
+  string name = 1;
+  string data_json = 2;
+  string to = 3;
+}
+
+message RoundView {
+  string round_id = 1;
+  int32 revision = 2;
+  string status = 3;
+  string public_json = 4;
+  string private_json = 5;
+  repeated Event events = 6;
+  map<string, string> payouts = 7;
+  map<string, string> proof = 8;
+  repeated Transaction credits = 9;
+}
+
+enum Scope {
+  SCOPE_UNSPECIFIED = 0;
+  GAME = 1;
+  PLAYER = 2;
+}
+
+message PauseRequest {
+  Scope scope = 1;
+  string target = 2;
+  string actor = 3;
+  string reason = 4;
+}
+
+message ControlEntry {
+  int64 time = 1;
+  string action = 2;
+  Scope scope = 3;
+  string target = 4;
+  string actor = 5;
+  string reason = 6;
+}
+
+message ControlState {
+  repeated ControlEntry paused = 1;
+  repeated ControlEntry log = 2;
+}
+
+message Tally {
+  string name = 1;
+  int64 rounds = 2;
+  string paid = 3;
+}
+
+message ModeStats {
+  string game_id = 1;
+  string mode = 2;
+  string currency = 3;
+  int64 rounds = 4;
+  string staked = 5;
+  string paid = 6;
+  double rtp = 7;
+  double hit_rate = 8;
+  int64 window_rounds = 9;
+  double window_rtp = 10;
+  double expected_rtp = 11;
+  repeated Tally tags = 12;
+}
+
+message StatsReply {
+  int64 since = 1;
+  int64 open_rounds = 2;
+  repeated ModeStats modes = 3;
+}
+
+message Alert {
+  int64 time = 1;
+  string kind = 2;
+  string game_id = 3;
+  string mode = 4;
+  string message = 5;
+}
+
+message Transaction {
+  string tx_id = 1;
+  string round_id = 2;
+  string player = 3;
+  string amount = 4;
+  string currency = 5;
+}

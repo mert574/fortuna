@@ -22,21 +22,6 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     .execute()
 
   await db.schema
-    .createTable('fortuna_intents')
-    .addColumn('tx_id', 'text', (column) => column.primaryKey())
-    .addColumn('status', 'text', (column) => column.notNull())
-    .addColumn('created_at', 'bigint', (column) => column.notNull())
-    .addColumn('intent', 'text', (column) => column.notNull())
-    .execute()
-
-  await db.schema
-    .createTable('fortuna_outbox')
-    .addColumn('tx_id', 'text', (column) => column.primaryKey())
-    .addColumn('claimed_until', 'bigint', (column) => column.notNull())
-    .addColumn('call', 'text', (column) => column.notNull())
-    .execute()
-
-  await db.schema
     .createTable('fortuna_fair_seeds')
     .addColumn('player', 'text', (column) => column.primaryKey())
     .addColumn('server_seed', 'text', (column) => column.notNull())
@@ -50,25 +35,5 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     .on('fortuna_rounds')
     .column('seed_hash')
     .where(sql<boolean>`status = 'open'`)
-    .execute()
-
-  await db.schema
-    .createIndex('fortuna_pending_intents_by_age')
-    .on('fortuna_intents')
-    .column('created_at')
-    .where(sql<boolean>`status = 'pending'`)
-    .execute()
-
-  await db.schema
-    .createIndex('fortuna_abandoned_intents_by_age')
-    .on('fortuna_intents')
-    .column('created_at')
-    .where(sql<boolean>`status = 'abandoned'`)
-    .execute()
-
-  await db.schema
-    .createIndex('fortuna_outbox_by_claim')
-    .on('fortuna_outbox')
-    .column('claimed_until')
     .execute()
 }
