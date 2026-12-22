@@ -15,8 +15,10 @@ It's in early development. Nothing is published to npm yet.
 - Safe retries: a repeated request returns the same result and the same credits
 - Replay and verification of any round
 - Simulation with RTP, volatility, hit rate and error margins
-- A dashboard to try changes to your math and compare runs
+- A dashboard to try changes to your math and compare runs, with animated replays for each game
 - Weight tables built from your game code, with a target RTP solver and versioned publishing
+- A gRPC server so a backend in any language can run your games, with a Python client
+- Live RTP, win rate and alerts, and a way to pause a game or a player
 
 It doesn't handle graphics, player accounts, wallets, balances, payments or operators.
 
@@ -110,6 +112,21 @@ export const games = [coin]
 node packages/dashboard/src/server/cli.ts path/to/games.ts
 ```
 
+## Run the server
+
+The server lets a backend in any language play your games over gRPC. The contract is
+[`fortuna.proto`](packages/server/proto/fortuna.proto).
+
+```bash
+pnpm server
+```
+
+Fortuna never moves money. Your backend asks for the stake (`QuoteStart`, `QuoteAct`), takes it from
+the player, reports it as `staked` and pays the `credits` in the reply. Repeating a `requestId`
+returns the same credits, so retries are safe. [`clients/python`](clients/python) has a client and an
+example. Pass `--live host:port` to the dashboard to see live numbers next to your simulations and to
+pause a game.
+
 ## Repository
 
 | Package               | What's in it                                |
@@ -119,6 +136,8 @@ node packages/dashboard/src/server/cli.ts path/to/games.ts
 | `packages/simulator`  | Simulation and exact calculation            |
 | `packages/tables`     | Table stats, weight solver and version store |
 | `packages/dashboard`  | Dashboard server and UI                     |
+| `packages/server`     | gRPC server, pause controls, live stats and alerts |
+| `clients/python`      | Python client for the server                |
 | `packages/examples`   | Example games                               |
 
 - [Roadmap](ROADMAP.md)
@@ -132,6 +151,8 @@ hot reload while you work on it.
 
 - Only single player games run. Shared rounds and timers come later.
 - The dashboard has no login and only answers on your own machine.
+- The server has one optional shared token and no TLS. Run it on a private network.
+- Live counters are kept in memory and start again when the server restarts.
 - Fortuna doesn't promise that your game will pass certification.
 
 ## License

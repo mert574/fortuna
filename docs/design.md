@@ -178,7 +178,7 @@ with more rounds, then use the solver to land on the RTP you want.
 Point it at a module that exports `games`. It only listens on the local machine and has no login.
 
 ```
-node packages/dashboard/src/server/cli.ts path/to/games.ts [--tables .fortuna/tables]
+node packages/dashboard/src/server/cli.ts path/to/games.ts [--tables .fortuna/tables] [--live host:port]
 ```
 
 The module can also export `visuals`, one function per game id. It turns a finished round into
@@ -191,6 +191,7 @@ set `FORTUNA_GAME_UI` to its entry file when building or running the dashboard. 
 `gameUi`, keyed by game id, and the type comes from `@fortuna/dashboard/ui`. The dashboard has to
 be built again for a new UI, because it is bundled with it.
 
+Every game has its own UI for its blocks, with GSAP animations that respect `prefers-reduced-motion`.
 Planned: whole panels, such as a reel strip editor, and wording that a game can override.
 
 While working on Fortuna itself, `pnpm dev` runs it on http://localhost:4701 with hot reload.
@@ -217,3 +218,10 @@ TypeScript files directly.
 - The table editor changes weights only. It can't add a row or edit what a row pays. The solver
   can pin chances through locks, but not a hit frequency or an average win directly.
 - `schedule` takes an action name as plain text. A typo is only caught when the game runs.
+- The server's live counters and alerts live in memory. Only the ClickHouse sink keeps history, and
+  it has not been tried against a real ClickHouse.
+- If the server can't reach storage it answers with a generic internal error instead of
+  `UNAVAILABLE`.
+- The provably fair source only supports single player rounds, so shared rounds need it extended.
+- The target solver suggests weights only. It can't suggest math settings such as `rtpPercent`.
+- The server has no TLS and one shared token. A real deployment needs both stronger.
