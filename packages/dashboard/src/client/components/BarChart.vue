@@ -18,7 +18,11 @@ function draw() {
       tooltip: { trigger: 'axis', valueFormatter: (value: number) => `${value.toFixed(3)}%` },
       legend: { bottom: 0, textStyle: { color: '#888' } },
       grid: { top: 10, left: 45, right: 10, bottom: 60 },
-      xAxis: { type: 'category', data: props.labels },
+      xAxis: {
+        type: 'category',
+        data: props.labels,
+        axisLabel: { interval: 0, width: 70, overflow: 'break', lineHeight: 14 },
+      },
       yAxis: {
         type: 'value',
         axisLabel: { formatter: '{value}%' },

@@ -16,7 +16,9 @@ const { data: games, error } = useGames()
       </p>
       <p v-for="(mode, name) in game.modes" :key="name" class="text-sm">
         {{ name }}
-        <span v-if="mode.targetRtp">· target RTP {{ percent(mode.targetRtp, 1) }}</span>
+        <span v-if="mode.targetRtp" class="mr-1"
+          >· target RTP {{ percent(mode.targetRtp, 1) }}</span
+        >
         <span v-if="mode.maxWinMultiplier">· max {{ mode.maxWinMultiplier }}x</span>
       </p>
     </RouterLink>
