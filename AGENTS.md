@@ -19,3 +19,7 @@ Run `pnpm check` before finishing.
 ## Commits
 
 - Commit once per phase or feature, not per step. Do not commit unless asked.
+
+## Design
+
+- Roulette is drawn as a straight strip of pockets, not a circular wheel.

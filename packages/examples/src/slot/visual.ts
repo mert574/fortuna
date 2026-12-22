@@ -46,12 +46,16 @@ function grid(
         return { text, tone: 'plain', isNew }
       }
       if (isRemoved) {
-        return { text: '', tone: 'muted', isNew }
+        return { text: SHORT_NAMES[symbol] ?? symbol, tone: 'muted', isNew }
       }
       return { text, tone: 'good', isNew }
     })
   })
   return { kind: 'grid', label: '', columns: board.length, cells: cells.flat() }
+}
+
+function allPositions(board: Board): Position[] {
+  return board.flatMap((symbols, reel) => symbols.map((_, row): Position => [reel, row]))
 }
 
 function freshAfter(board: Board, win: Win): Position[] {
@@ -74,7 +78,8 @@ function boardsFrom(events: readonly { name: string; data: unknown }[]): ShownBo
       if (before) {
         before.endsSpin = true
       }
-      boards.push({ spin, cascade, board: (event.data as RevealEvent).board, fresh: [] })
+      const { board } = event.data as RevealEvent
+      boards.push({ spin, cascade, board, fresh: allPositions(board) })
     } else if (event.name === 'cascade') {
       const { board, win } = event.data as CascadeEvent
       if (before) {

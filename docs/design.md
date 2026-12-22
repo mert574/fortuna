@@ -152,13 +152,14 @@ node packages/dashboard/src/server/cli.ts path/to/games.ts [--tables .fortuna/ta
 The module can also export `visuals`, one function per game id. It turns a finished round into
 simple blocks (cards, a grid of tiles or a scale) that the dashboard draws for a single round.
 
-Started: a game can replace how the dashboard draws a kind of block (`client/games`). Slots draws
-its grid as a reel board. The registry lives in the dashboard for now, not with the game.
+A game can replace how the dashboard draws a kind of block. The slot does this for its grid, which
+becomes a reel board. The game keeps its UI next to its math (`packages/examples/src/ui`) and the
+dashboard picks it up through the `game-ui` alias in `vite.config.ts`. To use another game's UI,
+set `FORTUNA_GAME_UI` to its entry file when building or running the dashboard. The entry exports
+`gameUi`, keyed by game id, and the type comes from `@fortuna/dashboard/ui`. The dashboard has to
+be built again for a new UI, because it is bundled with it.
 
-Planned: a game can ship its own dashboard parts next to its math. They plug into the generic
-pages through slots (extra panels, such as a reel strip editor or a board replay) and overrides
-(its own words, such as "reels" or "paylines", and the order of its tags). Whatever a game leaves
-out falls back to the generic version. The reels kit would ship its own, so every slot gets them.
+Planned: whole panels, such as a reel strip editor, and wording that a game can override.
 
 While working on Fortuna itself, `pnpm dev` runs it on http://localhost:4701 with hot reload.
 

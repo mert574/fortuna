@@ -4,8 +4,9 @@
     "module": "preserve",
     "moduleResolution": "bundler",
     "lib": ["es2024", "dom", "dom.iterable"],
-    "types": ["node", "vite/client"]
+    "types": ["node", "vite/client"],
+    "paths": { "game-ui": ["../examples/src/ui/index.ts"] }
   },
-  "include": ["src/client", "vite.config.ts"],
+  "include": ["src/client", "../examples/src/ui", "vite.config.ts"],
   "exclude": []
 }

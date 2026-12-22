@@ -13,5 +13,5 @@
     "types": ["node"]
   },
   "include": ["packages/*/src", "packages/*/test"],
-  "exclude": ["packages/dashboard/src/client"]
+  "exclude": ["packages/dashboard/src/client", "packages/examples/src/ui"]
 }

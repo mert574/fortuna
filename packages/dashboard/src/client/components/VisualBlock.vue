@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { Block } from '@fortuna/simulator'
 import { computed, inject } from 'vue'
-import { GAME_ID, GAME_UI } from '../games/index.ts'
+import { gameUi } from 'game-ui'
+import { GAME_ID } from '../games/index.ts'
 import { FILLS, INKS } from '../tones.ts'
 import StepsBlock from './StepsBlock.vue'
 
@@ -10,7 +11,7 @@ const CELL_REM = 2.5
 
 const props = defineProps<{ block: Block }>()
 const gameId = inject(GAME_ID, '')
-const custom = computed(() => GAME_UI[gameId]?.blocks?.[props.block.kind])
+const custom = computed(() => gameUi[gameId]?.blocks?.[props.block.kind])
 </script>
 
 <template>
