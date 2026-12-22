@@ -1,22 +1,64 @@
-import type { Block, Frame, Visual } from '@fortuna/simulator'
-import type { Board, Position } from '../kits/types.ts'
+import type { Block, Frame, Tile, Visual } from '@fortuna/simulator'
+import type { Board, Position, Win } from '../kits/types.ts'
 import { MOST_SCATTERS_AWARDED, slot } from './game.ts'
-import { countScatters, SCATTERS_TO_TRIGGER } from './spins.ts'
-import type { CascadeEvent, Playback, RevealEvent, ShownBoard, SlotTypes } from './types.ts'
+import {
+  countScatters,
+  orbsOn,
+  orbValue,
+  SCATTERS_TO_RETRIGGER,
+  SCATTERS_TO_TRIGGER,
+} from './spins.ts'
+import type {
+  CascadeEvent,
+  MultiplyEvent,
+  Playback,
+  RevealEvent,
+  ShownBoard,
+  SlotTypes,
+} from './types.ts'
 
-// The special symbols are too long for a cell.
-const SHORT_NAMES: Record<string, string> = { WILD: 'W', SCATTER: 'S' }
-function grid(board: Board, label: string, winners: readonly Position[] = []): Block {
+// The scatter is too long for a cell.
+const SHORT_NAMES: Record<string, string> = { SCATTER: 'S' }
+
+function isAt(positions: readonly Position[], reel: number, row: number): boolean {
+  return positions.some(([atReel, atRow]) => atReel === reel && atRow === row)
+}
+
+function orbPositions(board: Board): Position[] {
+  return board.flatMap((symbols, reel) => {
+    return symbols.flatMap((symbol, row): Position[] => (orbValue(symbol) > 0 ? [[reel, row]] : []))
+  })
+}
+
+function grid(
+  board: Board,
+  winners: readonly Position[],
+  fresh: readonly Position[],
+  isRemoved: boolean,
+): Block {
   const rows = board[0]?.length ?? 0
   const cells = Array.from({ length: rows }, (_, row) => {
-    return board.map((symbols, reel) => {
-      const isWinner = winners.some(([atReel, atRow]) => atReel === reel && atRow === row)
+    return board.map((symbols, reel): Tile => {
+      const isNew = isAt(fresh, reel, row)
       const symbol = symbols[row] ?? ''
       const text = SHORT_NAMES[symbol] ?? symbol
-      return { text, tone: isWinner ? ('good' as const) : ('plain' as const) }
+      if (!isAt(winners, reel, row)) {
+        return { text, tone: 'plain', isNew }
+      }
+      if (isRemoved) {
+        return { text: '', tone: 'muted', isNew }
+      }
+      return { text, tone: 'good', isNew }
     })
   })
-  return { kind: 'grid', label, columns: board.length, cells: cells.flat() }
+  return { kind: 'grid', label: '', columns: board.length, cells: cells.flat() }
+}
+
+function freshAfter(board: Board, win: Win): Position[] {
+  return board.flatMap((_, reel) => {
+    const removed = win.positions.filter(([atReel]) => atReel === reel).length
+    return Array.from({ length: removed }, (_, row): Position => [reel, row])
+  })
 }
 
 /** Each board with the win found on it, in the order they were shown. */
@@ -32,16 +74,17 @@ function boardsFrom(events: readonly { name: string; data: unknown }[]): ShownBo
       if (before) {
         before.endsSpin = true
       }
-      boards.push({ spin, cascade, board: (event.data as RevealEvent).board })
-      continue
+      boards.push({ spin, cascade, board: (event.data as RevealEvent).board, fresh: [] })
+    } else if (event.name === 'cascade') {
+      const { board, win } = event.data as CascadeEvent
+      if (before) {
+        before.win = win
+      }
+      cascade++
+      boards.push({ spin, cascade, board, fresh: freshAfter(board, win) })
+    } else if (before) {
+      before.multiply = event.data as MultiplyEvent
     }
-    const { board, win, multiplier } = event.data as CascadeEvent
-    if (before) {
-      before.win = win
-      before.multiplier = multiplier
-    }
-    cascade++
-    boards.push({ spin, cascade, board })
   }
   const last = boards.at(-1)
   if (last) {
@@ -66,40 +109,84 @@ function spinName(shown: ShownBoard, playback: Playback): string {
 /** Free spins won by the board a spin ended on. */
 function spinsWon(shown: ShownBoard, playback: Playback): number {
   const scatters = countScatters(shown.board)
-  if (!shown.endsSpin || scatters < SCATTERS_TO_TRIGGER) {
+  if (!shown.endsSpin) {
     return 0
   }
   const { freeSpinAwards, retriggerSpins } = playback.math
   if (isPaidSpin(shown, playback)) {
+    if (scatters < SCATTERS_TO_TRIGGER) {
+      return 0
+    }
     return freeSpinAwards[Math.min(scatters, MOST_SCATTERS_AWARDED)] ?? 0
   }
-  return retriggerSpins
+  return scatters >= SCATTERS_TO_RETRIGGER ? retriggerSpins : 0
 }
 
-function frame(shown: ShownBoard, playback: Playback): Frame {
-  const parts = [`${spinName(shown, playback)}, cascade ${shown.cascade}`]
-  if (!isPaidSpin(shown, playback)) {
-    parts.push(`multiplier x${playback.multiplier}`)
-  }
+function times(amount: number): string {
+  return `${Number(amount.toFixed(2))}x`
+}
 
-  if (shown.win) {
-    const win = (Number(shown.win.totalHundredths) / 100) * (shown.multiplier ?? 1)
-    playback.total = Math.min(playback.total + win, playback.maxWin)
-    parts.push(`wins ${Number(win.toFixed(2))}x`)
-    if (!isPaidSpin(shown, playback)) {
-      playback.multiplier++
-    }
-  } else {
-    parts.push('no win')
+function frames(shown: ShownBoard, playback: Playback): Frame[] {
+  const lands = shown.cascade === 1 ? 'The spin lands' : 'New symbols drop in'
+  if (shown.cascade === 1) {
+    playback.tumbled = 0
   }
-  parts.push(`total ${Number(playback.total.toFixed(2))}x`)
-
+  const tumbled = playback.tumbled + (shown.win ? Number(shown.win.totalHundredths) / 100 : 0)
+  const orbs = orbsOn(shown.board)
+  const isBonus = !isPaidSpin(shown, playback)
+  const stats = (multiplier: number, total: number): Block => ({
+    kind: 'stats',
+    items: [
+      { label: 'Spin', value: spinName(shown, playback) },
+      { label: 'Tumble wins', value: tumbled > 0 ? times(tumbled) : 'none' },
+      { label: 'Orb multiplier', value: multiplier > 1 ? `x${multiplier}` : 'none' },
+      { label: 'Total', value: times(total) },
+    ],
+  })
+  const shownMultiplier = Math.max(1, (isBonus ? playback.carried : 0) + orbs)
+  const winners = shown.win?.positions ?? []
+  const notes = [lands, shown.win ? 'matching symbols are lit' : 'no more wins']
   const won = spinsWon(shown, playback)
   if (won > 0) {
     playback.awarded += won
-    parts.push(`${won} free spins won`)
+    notes.push(`${won} free spins won`)
   }
-  return { label: parts.join(' · '), blocks: [grid(shown.board, '', shown.win?.positions)] }
+
+  const landed: Frame = {
+    label: notes.join(', '),
+    blocks: [
+      stats(shownMultiplier, playback.total),
+      grid(shown.board, winners, shown.fresh, false),
+    ],
+  }
+  playback.tumbled = tumbled
+  if (shown.win) {
+    const removed: Frame = {
+      label: 'The matching symbols are removed',
+      blocks: [stats(shownMultiplier, playback.total), grid(shown.board, winners, [], true)],
+    }
+    return [landed, removed]
+  }
+  if (!shown.multiply) {
+    return [landed]
+  }
+
+  const { multiplier, base } = shown.multiply
+  const paid = Math.min((base / 100) * multiplier, playback.maxWin - playback.total)
+  playback.total += paid
+  playback.carried += shown.multiply.orbs
+  const label =
+    multiplier > 1
+      ? `The orbs multiply the tumble wins: ${times(base / 100)} x ${multiplier} = ${times(paid)}`
+      : `No orbs, so the tumble wins pay as they are: ${times(paid)}`
+  const applied: Frame = {
+    label,
+    blocks: [
+      stats(multiplier, playback.total),
+      grid(shown.board, orbPositions(shown.board), [], false),
+    ],
+  }
+  return [landed, applied]
 }
 
 export const slotVisual: Visual<SlotTypes> = ({ mode, math, moves }) => {
@@ -109,8 +196,9 @@ export const slotVisual: Visual<SlotTypes> = ({ mode, math, moves }) => {
     maxWin: slot.modes[mode]?.maxWinMultiplier ?? Infinity,
     awarded: mode === 'bonusBuy' ? math.bonusBuySpins : 0,
     total: 0,
-    multiplier: 1,
+    carried: 0,
+    tumbled: 0,
   }
-  const frames = boardsFrom(moves[0]?.events ?? []).map((shown) => frame(shown, playback))
-  return [{ kind: 'steps', label: 'Play through the round', frames }]
+  const steps = boardsFrom(moves[0]?.events ?? []).flatMap((shown) => frames(shown, playback))
+  return [{ kind: 'steps', label: 'Play through the round', frames: steps }]
 }

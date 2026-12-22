@@ -1,30 +1,43 @@
-import { buildStrip } from '../kits/reels.ts'
+import { buildShuffledStrip } from '../kits/reels.ts'
 import type { SlotMath } from './types.ts'
 
-const COMMON = { A: 6, B: 7, C: 8, D: 9, E: 10, F: 11 }
+const SYMBOLS = { A: 28, B: 31, C: 34, D: 37, E: 40, F: 44, G: 46, H: 48, I: 50 }
+const SCATTERS = 9
 
-// Wilds only show on the three middle reels.
-const BASE_EDGE = buildStrip({ ...COMMON, SCATTER: 1 })
-const BASE_MIDDLE = buildStrip({ ...COMMON, SCATTER: 1, WILD: 2 })
-const FREE_EDGE = buildStrip({ ...COMMON, SCATTER: 1 })
-// Far more wilds than the base reels, which is where the value of free spins comes from.
-const FREE_MIDDLE = buildStrip({ ...COMMON, SCATTER: 1, WILD: 7 })
+const BASE_ORBS = [
+  { x2: 2, x3: 1, x4: 1 },
+  { x5: 1, x6: 1, x8: 1 },
+  { x10: 1, x12: 1 },
+  { x15: 1, x20: 1 },
+  { x25: 1, x50: 1 },
+  { x100: 1, x250: 1, x500: 1 },
+]
+const FREE_ORBS = BASE_ORBS.map((orbs) => {
+  return Object.fromEntries(Object.entries(orbs).map(([orb, count]) => [orb, count * 4]))
+})
+
+const strips = (orbs: Record<string, number>[]) => {
+  return orbs.map((reelOrbs, reel) => {
+    return buildShuffledStrip({ ...SYMBOLS, SCATTER: SCATTERS, ...reelOrbs }, reel + 1)
+  })
+}
 
 export const slotMath: SlotMath = {
-  reels: {
-    base: [BASE_EDGE, BASE_MIDDLE, BASE_MIDDLE, BASE_MIDDLE, BASE_EDGE],
-    free: [FREE_EDGE, FREE_MIDDLE, FREE_MIDDLE, FREE_MIDDLE, FREE_EDGE],
-  },
-  // Hundredths of the bet for each way, by how many reels the symbol covers.
+  rows: 5,
+  reels: { base: strips(BASE_ORBS), free: strips(FREE_ORBS) },
+  // Hundredths of the bet for 8 or 9, 10 or 11, and 12 or more of a symbol anywhere.
   paytable: {
-    A: { 3: 14, 4: 40, 5: 132 },
-    B: { 3: 8, 4: 27, 5: 80 },
-    C: { 3: 5, 4: 16, 5: 52 },
-    D: { 3: 4, 4: 10, 5: 33 },
-    E: { 3: 3, 4: 8, 5: 21 },
-    F: { 3: 3, 4: 5, 5: 16 },
+    A: { 8: 220, 10: 550, 12: 1100 },
+    B: { 8: 55, 10: 220, 12: 550 },
+    C: { 8: 44, 10: 110, 12: 330 },
+    D: { 8: 33, 10: 44, 12: 264 },
+    E: { 8: 22, 10: 33, 12: 220 },
+    F: { 8: 18, 10: 26, 12: 176 },
+    G: { 8: 11, 10: 22, 12: 110 },
+    H: { 8: 9, 10: 20, 12: 88 },
+    I: { 8: 6, 10: 16, 12: 44 },
   },
-  freeSpinAwards: { 3: 10, 4: 15, 5: 20 },
+  freeSpinAwards: { 4: 15, 5: 15, 6: 15 },
   retriggerSpins: 5,
-  bonusBuySpins: 10,
+  bonusBuySpins: 15,
 }

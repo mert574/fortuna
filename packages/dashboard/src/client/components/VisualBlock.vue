@@ -1,18 +1,25 @@
 <script setup lang="ts">
 import type { Block } from '@fortuna/simulator'
+import { computed, inject } from 'vue'
+import { GAME_ID, GAME_UI } from '../games/index.ts'
 import { FILLS, INKS } from '../tones.ts'
 import StepsBlock from './StepsBlock.vue'
 
 // Matches the w-10 of a strip cell.
 const CELL_REM = 2.5
 
-defineProps<{ block: Block }>()
+const props = defineProps<{ block: Block }>()
+const gameId = inject(GAME_ID, '')
+const custom = computed(() => GAME_UI[gameId]?.blocks?.[props.block.kind])
 </script>
 
 <template>
   <figure class="space-y-1">
-    <figcaption v-if="block.label" class="font-medium">{{ block.label }}</figcaption>
-    <div v-if="block.kind === 'cards'" class="flex flex-wrap gap-1">
+    <figcaption v-if="'label' in block && block.label" class="font-medium">
+      {{ block.label }}
+    </figcaption>
+    <component :is="custom" v-if="custom" :block="block" />
+    <div v-else-if="block.kind === 'cards'" class="flex flex-wrap gap-1">
       <span
         v-for="(card, index) in block.cards"
         :key="index"
@@ -55,6 +62,12 @@ defineProps<{ block: Block }>()
         ></span>
       </div>
     </div>
+    <dl v-else-if="block.kind === 'stats'" class="flex flex-wrap gap-x-6 gap-y-1">
+      <div v-for="item in block.items" :key="item.label">
+        <dt class="text-xs text-neutral-500">{{ item.label }}</dt>
+        <dd class="text-base font-semibold tabular-nums">{{ item.value }}</dd>
+      </div>
+    </dl>
     <StepsBlock v-else-if="block.kind === 'steps'" :frames="block.frames" />
     <div v-else class="py-2">
       <div class="relative h-4">

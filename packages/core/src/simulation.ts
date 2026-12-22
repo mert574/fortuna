@@ -11,6 +11,7 @@ import type {
 
 export { checkGame, mathHash } from './round.ts'
 export { WordRng } from './random.ts'
+export { checkTable, TableRng } from './tables.ts'
 
 const PLAYER = 'player'
 const MAX_MOVES = 10_000

@@ -1,4 +1,7 @@
+import type { Block } from '@fortuna/simulator'
+import type { Component } from 'vue'
 import type { Run, Stats } from '@fortuna/simulator'
+import type { TableSummaryRow } from '../server/types.ts'
 
 export interface Series {
   name: string
@@ -24,4 +27,36 @@ export interface Measure {
   /** How to write a difference, when it reads differently from a value. */
   change?: (value: number) => string
   margin?: (stats: Stats) => number | undefined
+}
+
+export interface SolveRequest {
+  weights: number[]
+  targetRtp: number
+  costMultiplier: number
+  locked: number[]
+}
+
+export interface TableSummary {
+  gameId: string
+  mode: string
+  mathHash: string
+  rows: TableSummaryRow[]
+}
+
+export interface Headline {
+  rtp: number
+  hitRate: number
+  volatility: number
+  maxPayout: number
+  maxChance: number
+}
+
+export interface ExportRow {
+  payout: number
+  tags: string[]
+  weight: number
+}
+
+export interface GameUi {
+  blocks?: Partial<Record<Block['kind'], Component>>
 }

@@ -1,5 +1,5 @@
 import type { Context, PlayerId } from '@fortuna/core'
-import type { Board, Paytable, Strips, Win } from '../kits/types.ts'
+import type { Board, Paytable, Position, Strips, Win } from '../kits/types.ts'
 
 export interface ReelSets {
   base: Strips
@@ -7,6 +7,7 @@ export interface ReelSets {
 }
 
 export interface SlotMath {
+  rows: number
   reels: ReelSets
   paytable: Paytable
   freeSpinAwards: Record<number, number>
@@ -25,12 +26,21 @@ export interface RevealEvent {
 export interface CascadeEvent {
   board: Board
   win: Win
+}
+
+export interface MultiplyEvent {
+  /** Value of the orbs that came with this spin. */
+  orbs: number
+  /** What the tumbles' total was multiplied by. */
   multiplier: number
+  /** The total of the tumbles, in hundredths of the bet. */
+  base: number
 }
 
 export interface SlotEvents {
   reveal: RevealEvent
   cascade: CascadeEvent
+  multiply: MultiplyEvent
 }
 
 export interface SlotTypes {
@@ -47,13 +57,13 @@ export type SlotContext = Context<SlotTypes>
 export interface TumbleOptions {
   player: PlayerId
   strips: Strips
-  startMultiplier: number
-  multiplierGrows: boolean
+  /** Orb value collected earlier in a bonus. Zero outside one. */
+  carried: number
 }
 
 export interface TumbleResult {
   board: Board
-  multiplier: number
+  carried: number
 }
 
 export interface ShownBoard {
@@ -61,8 +71,10 @@ export interface ShownBoard {
   /** 1 is the board the spin landed on. Later ones follow a win. */
   cascade: number
   board: Board
+  /** The cells filled in after the win before it. */
+  fresh: Position[]
   win?: Win
-  multiplier?: number
+  multiply?: MultiplyEvent
   /** True when no more cascades follow on this spin. */
   endsSpin?: boolean
 }
@@ -74,5 +86,8 @@ export interface Playback {
   /** Free spins won so far. */
   awarded: number
   total: number
-  multiplier: number
+  /** Orb value collected so far in the bonus. */
+  carried: number
+  /** What the tumbles of the spin on screen have paid before the orbs. */
+  tumbled: number
 }

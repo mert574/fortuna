@@ -25,6 +25,7 @@ Fortuna does not handle graphics, player accounts, wallets, balances, payments o
 - There is no API for changing outcomes based on a player or profit.
 - Outcomes can be drawn live or picked from a weighted table. Both are fully supported.
 - The license is Apache 2.0.
+- The dashboard is generic. A game can add its own panels and wording to it, but there is no separate app per game.
 - We make certification easier. We don't promise compliance.
 
 ## Scale
@@ -106,7 +107,7 @@ The core package has no dependencies if we can manage it. It is the part that ge
 
 ## Phase 3: Slots and weighted tables
 
-- Reels kit with lines, ways, clusters, cascades and free spins
+- Reels kit with lines, ways, clusters, pay anywhere, cascades and free spins
 - Build a table from the same game code
 - Visual weight editor with versioned publishing
 - Target solver that suggests weights or settings for a wanted RTP

@@ -1,5 +1,16 @@
-import type { GameInfo, Run, RunRequest, ScenarioRequest, ScenarioResult } from '@fortuna/simulator'
+import type {
+  GameInfo,
+  Run,
+  RunRequest,
+  ScenarioRequest,
+  ScenarioResult,
+  TableRequest,
+} from '@fortuna/simulator'
+import type { SolveResult, TableVersion } from '@fortuna/tables'
+import type { TableDraft } from '../server/types.ts'
+import type { SolveRequest, TableSummary } from './types.ts'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { computed, type MaybeRefOrGetter, toValue } from 'vue'
 
 const POLL_MS = 500
 
@@ -50,4 +61,44 @@ export function useRunActions() {
 
 export function playScenario(request: ScenarioRequest) {
   return call<ScenarioResult>('scenarios', request)
+}
+
+export function buildTable(request: TableRequest) {
+  return call<TableDraft>('tables/build', request)
+}
+
+export function openTable(gameId: string, mode: string, version: number) {
+  return call<TableDraft>('tables/open', { gameId, mode, version })
+}
+
+export function solveTable(draftId: string, request: SolveRequest) {
+  return call<SolveResult>(`tables/drafts/${draftId}/solve`, request)
+}
+
+export function tableSummary(gameId: string, mode: string, version: number) {
+  const place = `${encodeURIComponent(gameId)}/${encodeURIComponent(mode)}`
+  return call<TableSummary>(`tables/${place}/${version}/summary`)
+}
+
+export function tableStory(draftId: string, row: number, story: number) {
+  return call<{ draws: number[] }>(`tables/drafts/${draftId}/stories/${row}/${story}`)
+}
+
+export function useTableVersions(gameId: MaybeRefOrGetter<string>, mode: MaybeRefOrGetter<string>) {
+  return useQuery({
+    queryKey: computed(() => ['tables', toValue(gameId), toValue(mode)]),
+    queryFn: () => {
+      const place = `${encodeURIComponent(toValue(gameId))}/${encodeURIComponent(toValue(mode))}`
+      return call<TableVersion[]>(`tables/${place}`)
+    },
+  })
+}
+
+export function usePublishTable() {
+  const queries = useQueryClient()
+  return async (draftId: string, weights: number[], note: string) => {
+    const version = await call<TableVersion>(`tables/drafts/${draftId}/publish`, { weights, note })
+    await queries.invalidateQueries({ queryKey: ['tables'] })
+    return version
+  }
 }

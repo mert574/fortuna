@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { ScenarioResult } from '@fortuna/simulator'
-import { computed } from 'vue'
+import { computed, provide } from 'vue'
+import { GAME_ID } from '../games/index.ts'
 import VisualBlock from './VisualBlock.vue'
 
-const props = defineProps<{ scenario: ScenarioResult }>()
+const props = defineProps<{ scenario: ScenarioResult; gameId: string }>()
+provide(GAME_ID, props.gameId)
 
 const pretty = (json: string) => JSON.stringify(JSON.parse(json), null, 2)
 // Counted in bets, so that "160x" can't be read as the player's money growing 160 times.

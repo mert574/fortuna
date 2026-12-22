@@ -133,6 +133,6 @@ function playOne(chosenMode: string) {
       </div>
     </div>
     <p v-if="error" class="text-sm text-red-600 sm:col-span-2">{{ error }}</p>
-    <ScenarioView v-if="scenario" :scenario="scenario" class="sm:col-span-2" />
+    <ScenarioView v-if="scenario" :scenario="scenario" :game-id="game.id" class="sm:col-span-2" />
   </form>
 </template>

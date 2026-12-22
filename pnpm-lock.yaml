@@ -214,6 +214,9 @@ importers:
       '@fortuna/simulator':
         specifier: workspace:*
         version: link:../simulator
+      '@fortuna/tables':
+        specifier: workspace:*
+        version: link:../tables
       fastify:
         specifier: ^5.12.10
         version: 5.12.10
@@ -297,6 +300,12 @@ importers:
       '@types/pg':
         specifier: ^8.23.1
         version: 8.23.1
+
+  packages/tables:
+    dependencies:
+      '@fortuna/core':
+        specifier: workspace:*
+        version: link:../core
 
 packages:
 

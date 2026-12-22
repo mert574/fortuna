@@ -1,10 +1,12 @@
 import { stableEncode } from './codec.ts'
 import { applyAction, applyStart, mathHash, newSnapshot, openingStakes } from './round.ts'
 import { fairSeed, sha256 } from './sources.ts'
+import { tableHash } from './tables.ts'
 import type {
   AnyGame,
   Applied,
   PlayerCommitment,
+  OutcomeTable,
   Replayable,
   RoundRecord,
   Step,
@@ -19,7 +21,7 @@ export function replay(replayable: Replayable): Verification {
   }
 }
 
-function check({ game, record, steps, seed }: Replayable): Verification {
+function check({ game, record, steps, seed, table }: Replayable): Verification {
   if (record.gameVersion !== game.version || record.mathHash !== mathHash(game)) {
     return invalid('The game version or math is different')
   }
@@ -31,9 +33,16 @@ function check({ game, record, steps, seed }: Replayable): Verification {
     return invalid('The first step is not a start')
   }
 
-  const empty = newSnapshot(game, { ...record.snapshot, input: first.input }, seed)
+  const used = record.snapshot.table
+  if (used && (!table || tableHash(table) !== used.hash)) {
+    return invalid('The round was drawn from a table that was not given')
+  }
+  if (!used && table) {
+    return invalid('The round was not drawn from the given table')
+  }
+  const empty = newSnapshot(game, { ...record.snapshot, input: first.input }, seed, table)
   const stakes = openingStakes(game, empty, first.now)
-  let applied = applyStart(game, empty, stakes, first.now)
+  let applied = applyStart(game, empty, stakes, first.now, table)
   if (!matches(applied, first)) {
     return invalid('The start does not match')
   }
@@ -66,6 +75,7 @@ export function verifyFairRound(
   steps: readonly Step[],
   serverSeed: string,
   seen?: PlayerCommitment,
+  table?: OutcomeTable,
 ): Verification {
   const { serverSeedHash, clientSeed, nonce } = record.proof ?? {}
   if (typeof clientSeed !== 'string' || typeof nonce !== 'number') {
@@ -78,7 +88,7 @@ export function verifyFairRound(
     return invalid('The seeds differ from what the player was shown')
   }
   const seed = Buffer.from(fairSeed({ serverSeed, clientSeed, nonce })).toString('hex')
-  return replay({ game, record, steps, seed })
+  return replay(table ? { game, record, steps, seed, table } : { game, record, steps, seed })
 }
 
 function matches(applied: Applied, step: Step): boolean {

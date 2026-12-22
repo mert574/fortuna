@@ -4,6 +4,7 @@ import { useGames, useRunActions, useRuns } from '../api.ts'
 import CompareRuns from '../components/CompareRuns.vue'
 import RunForm from '../components/RunForm.vue'
 import RunList from '../components/RunList.vue'
+import TableEditor from '../components/TableEditor.vue'
 import { RUN_COLORS } from '../palette.ts'
 import { useSelection } from '../selection.ts'
 import type { NumberedRun } from '../types.ts'
@@ -37,5 +38,6 @@ const compared = computed(() => {
     <RunForm :key="game.id" :game="game" />
     <RunList :runs="numbered" :selected="selected" @toggle="toggle" @cancel="cancel" />
     <CompareRuns v-if="compared.length" :runs="compared" />
+    <TableEditor v-if="!game.actions.length && !game.takesInput" :key="game.id" :game="game" />
   </template>
 </template>

@@ -1,6 +1,7 @@
 import { decode, encode, stableEncode } from './codec.ts'
 import { FortunaError } from './errors.ts'
 import { SeededRng } from './random.ts'
+import { checkTable, pickStory, TableRng } from './tables.ts'
 import type { Ratio } from './ratio.ts'
 import { sha256 } from './sources.ts'
 import type {
@@ -17,6 +18,7 @@ import type {
   Schema,
   Snapshot,
   StepRequest,
+  OutcomeTable,
   ValidationResult,
 } from './types.ts'
 
@@ -65,10 +67,15 @@ export function checkSetup(game: AnyGame, setup: RoundSetup): RoundSetup {
   return { ...setup, input: parse(game.input, setup.input) }
 }
 
-export function newSnapshot(game: AnyGame, setup: RoundSetup, seed: string): Snapshot {
+export function newSnapshot(
+  game: AnyGame,
+  setup: RoundSetup,
+  seed: string,
+  table?: OutcomeTable,
+): Snapshot {
   const { players, mode, input } = setup
   const state = game.initialState({ players, mode, input, math: game.math })
-  return {
+  const snapshot: Snapshot = {
     ...setup,
     state,
     staked: {},
@@ -79,6 +86,14 @@ export function newSnapshot(game: AnyGame, setup: RoundSetup, seed: string): Sna
     randomPosition: 0,
     status: 'open',
   }
+  delete snapshot.table
+  if (table) {
+    checkTable(game, table)
+    const { pick, position } = pickStory(table, seed)
+    snapshot.table = pick
+    snapshot.randomPosition = position
+  }
+  return snapshot
 }
 
 export function openingStakes(game: AnyGame, snapshot: Snapshot, now: number): Amounts {
@@ -92,10 +107,16 @@ export function openingStakes(game: AnyGame, snapshot: Snapshot, now: number): A
   )
 }
 
-export function applyStart(game: AnyGame, before: Snapshot, stakes: Amounts, now: number): Applied {
+export function applyStart(
+  game: AnyGame,
+  before: Snapshot,
+  stakes: Amounts,
+  now: number,
+  table?: OutcomeTable,
+): Applied {
   const snapshot = clone(before)
   addStakes(snapshot, stakes)
-  return run(game, snapshot, now, (context) => game.start(context))
+  return run(game, snapshot, now, (context) => game.start(context), table)
 }
 
 export function stakeFor(game: AnyGame, before: Snapshot, step: StepRequest): MinorUnits {
@@ -154,11 +175,21 @@ function run(
   snapshot: Snapshot,
   now: number,
   play: (context: Context<GameTypes>) => void,
+  table?: OutcomeTable,
 ): Applied {
-  const rng = new SeededRng(snapshot.seed, snapshot.randomPosition)
+  const pick = snapshot.table
+  const draws = table && pick ? table.rows[pick.row]?.stories[pick.story] : undefined
+  if (pick && !draws) {
+    throw new Error('The table has no outcome for this round')
+  }
+  const rng = draws ? new TableRng(draws) : new SeededRng(snapshot.seed, snapshot.randomPosition)
   const { context, events, payouts } = createContext(game, snapshot, now, rng)
   play(context)
-  snapshot.randomPosition = rng.position
+  if (rng instanceof TableRng) {
+    rng.finish()
+  } else {
+    snapshot.randomPosition = rng.position
+  }
   return { snapshot, events, payouts }
 }
 

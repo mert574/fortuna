@@ -196,6 +196,8 @@ export interface Snapshot extends RoundSetup {
   tags: string[]
   seed: string
   randomPosition: number
+  /** Set when the round was drawn from a table. */
+  table?: TablePick
   status: RoundStatus
 }
 
@@ -275,8 +277,36 @@ export interface Storage {
   markSent(call: PendingCall): Promise<void>
 }
 
+/** One result of a table, found by playing the game with these draws. */
+export interface TableRow {
+  /** What the round pays, in millionths of the base bet. */
+  payout: number
+  /** The tags the game set in these rounds, sorted. Rows with other tags are other components. */
+  tags: string[]
+  weight: number
+  /** How many rounds had this result when the table was built. It never changes. */
+  observed: number
+  /** Draw lists that all give this payout. A round replays one of them. */
+  stories: number[][]
+}
+
+export interface OutcomeTable {
+  gameId: string
+  mode: string
+  mathHash: string
+  rows: TableRow[]
+}
+
+export interface TablePick {
+  hash: string
+  row: number
+  story: number
+}
+
 export interface EngineOptions {
   games: readonly AnyGame[]
+  /** Modes with a table here draw their rounds from it. */
+  tables?: readonly OutcomeTable[]
   storage: Storage
   wallet: Wallet
   random: RandomSource
@@ -339,6 +369,7 @@ export interface Replayable {
   record: RoundRecord
   steps: readonly Step[]
   seed: string
+  table?: OutcomeTable
 }
 
 export type Verification = { valid: true } | { valid: false; reason: string }

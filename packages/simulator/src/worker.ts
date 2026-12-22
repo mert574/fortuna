@@ -1,6 +1,21 @@
 import { pathToFileURL } from 'node:url'
-import { calculateExact, describeGame, playScenario, simulateChunk } from './play.ts'
-import type { ChunkTask, ExactTask, GamesModule, ModuleTask, ScenarioTask } from './types.ts'
+import {
+  calculateExact,
+  collectChunk,
+  describeGame,
+  playScenario,
+  simulateChunk,
+  verifyTable,
+} from './play.ts'
+import type {
+  ChunkTask,
+  CollectTask,
+  ExactTask,
+  GamesModule,
+  ModuleTask,
+  ScenarioTask,
+  VerifyTask,
+} from './types.ts'
 
 async function load({ modulePath }: ModuleTask): Promise<GamesModule> {
   const loaded = await import(pathToFileURL(modulePath).href)
@@ -30,4 +45,13 @@ export async function exact(task: ExactTask) {
 export async function scenario(task: ScenarioTask) {
   const { games, visuals } = await load(task)
   return playScenario(games, task.request, visuals)
+}
+
+export async function collect(task: CollectTask) {
+  const { games } = await load(task)
+  return collectChunk(games, task.request, task.seed, task.rounds, task.request.stories ?? 1)
+}
+
+export async function verify(task: VerifyTask) {
+  return verifyTable((await load(task)).games, task.table)
 }

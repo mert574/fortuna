@@ -16,6 +16,7 @@ It's in early development. Nothing is published to npm yet.
 - Replay and verification of any round
 - Simulation with RTP, volatility, hit rate and error margins
 - A dashboard to try changes to your math and compare runs
+- Weight tables built from your game code, with a target RTP solver and versioned publishing
 
 It doesn't handle graphics, player accounts, wallets, balances, payments or operators.
 
@@ -118,6 +119,7 @@ node packages/dashboard/src/server/cli.ts path/to/games.ts
 | `packages/core`       | Round engine, randomness, replay            |
 | `packages/storage`    | Postgres and SQLite storage                 |
 | `packages/simulator`  | Simulation and exact calculation            |
+| `packages/tables`     | Table stats, weight solver and version store |
 | `packages/dashboard`  | Dashboard server and UI                     |
 | `packages/examples`   | Example games                               |
 

@@ -1,9 +1,12 @@
 import { availableParallelism } from 'node:os'
 import { resolve } from 'node:path'
 import { Piscina } from 'piscina'
+import type { OutcomeTable, TableRow } from '@fortuna/core'
 import { mergeTallies, summarize } from './tally.ts'
 import type {
   ChunkTask,
+  Collected,
+  CollectTask,
   GameInfo,
   Job,
   Run,
@@ -11,6 +14,7 @@ import type {
   ScenarioResult,
   Simulator,
   SimulatorOptions,
+  TableRequest,
   Tally,
   TaskResult,
 } from './types.ts'
@@ -18,6 +22,9 @@ import type {
 const CHUNK_ROUNDS = 20_000
 const MAX_ROUNDS = 1_000_000_000
 const DEFAULT_ROUNDS = 1_000_000
+const DEFAULT_TABLE_ROUNDS = 500_000
+const DEFAULT_STORIES = 3
+const MAX_TABLE_ROUNDS = 2 ** 31
 
 export function createSimulator(options: SimulatorOptions): Simulator {
   const modulePath = resolve(options.modulePath)
@@ -96,6 +103,54 @@ export function createSimulator(options: SimulatorOptions): Simulator {
     }
   }
 
+  async function buildTable(request: TableRequest): Promise<OutcomeTable> {
+    const totalRounds = request.rounds ?? DEFAULT_TABLE_ROUNDS
+    const stories = request.stories ?? DEFAULT_STORIES
+    const isValid =
+      Number.isInteger(totalRounds) && totalRounds > 0 && totalRounds <= MAX_TABLE_ROUNDS
+    if (!isValid || !Number.isInteger(stories) || stories < 1) {
+      throw new Error('rounds and stories must be whole numbers above zero')
+    }
+    const seed = request.seed ?? crypto.randomUUID()
+    const chunkCount = Math.ceil(totalRounds / CHUNK_ROUNDS)
+    const pool = openPool()
+    try {
+      const results: Collected[] = await Promise.all(
+        Array.from({ length: chunkCount }, (_, chunk) => {
+          const rounds = Math.min(CHUNK_ROUNDS, totalRounds - chunk * CHUNK_ROUNDS)
+          const task: CollectTask = {
+            modulePath,
+            request: { ...request, stories },
+            seed: `${seed}:${chunk}`,
+            rounds,
+          }
+          return pool.run(task, { name: 'collect' })
+        }),
+      )
+      const merged = new Map<string, TableRow>()
+      for (const { rows } of results) {
+        for (const { payout, tags, count, stories: found } of rows) {
+          const key = JSON.stringify([tags, payout])
+          const row = merged.get(key) ?? { payout, tags, weight: 0, observed: 0, stories: [] }
+          row.weight += count
+          row.observed += count
+          row.stories.push(...found.slice(0, stories - row.stories.length))
+          merged.set(key, row)
+        }
+      }
+      return {
+        gameId: request.gameId,
+        mode: request.mode,
+        mathHash: results[0]?.mathHash ?? '',
+        rows: [...merged.values()].toSorted((left, right) => {
+          return left.payout - right.payout || left.tags.join().localeCompare(right.tags.join())
+        }),
+      }
+    } finally {
+      await pool.destroy()
+    }
+  }
+
   function findJob(id: string): Job {
     const job = jobs.get(id)
     if (!job) {
@@ -137,6 +192,8 @@ export function createSimulator(options: SimulatorOptions): Simulator {
   return {
     games: () => inFreshWorker<GameInfo[]>('describe', { modulePath }),
     play: (request) => inFreshWorker<ScenarioResult>('scenario', { modulePath, request }),
+    buildTable,
+    verifyTable: (table) => inFreshWorker<string[]>('verify', { modulePath, table }),
     start,
     cancel,
     runs: () => [...jobs.values()].map((job) => job.run).toReversed(),

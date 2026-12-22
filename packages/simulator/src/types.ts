@@ -1,4 +1,11 @@
-import type { AnyGame, GameTypes, RoundState, SimulatedMove, SimulatedRound } from '@fortuna/core'
+import type {
+  AnyGame,
+  GameTypes,
+  OutcomeTable,
+  RoundState,
+  SimulatedMove,
+  SimulatedRound,
+} from '@fortuna/core'
 import type { Piscina } from 'piscina'
 
 export type Method = 'simulate' | 'exact'
@@ -101,6 +108,13 @@ export type Tone = 'good' | 'bad' | 'dark' | 'plain' | 'muted'
 export interface Tile {
   text: string
   tone?: Tone
+  /** Just appeared on this step. */
+  isNew?: boolean
+}
+
+export interface Stat {
+  label: string
+  value: string
 }
 
 export interface Zone {
@@ -120,6 +134,7 @@ export type Block =
   | { kind: 'cards'; label: string; cards: Tile[] }
   | { kind: 'grid'; label: string; columns: number; cells: Tile[] }
   | { kind: 'strip'; label: string; cells: Tile[]; marked: number; stopAt: number }
+  | { kind: 'stats'; items: Stat[] }
   | { kind: 'steps'; label: string; frames: Frame[] }
   | { kind: 'scale'; label: string; size: number; value: number; zones: Zone[] }
 
@@ -159,6 +174,32 @@ export interface ScenarioTask extends ModuleTask {
   request: ScenarioRequest
 }
 
+export interface TableRequest {
+  gameId: string
+  mode: string
+  /** How many rounds to play. More rounds give a table closer to the game, and rarer wins. */
+  rounds?: number | undefined
+  /** How many different draw lists to keep for each payout. */
+  stories?: number | undefined
+  seed?: string | undefined
+}
+
+export interface CollectTask extends ModuleTask {
+  request: TableRequest
+  seed: string
+  rounds: number
+}
+
+export interface VerifyTask extends ModuleTask {
+  table: OutcomeTable
+}
+
+/** What a chunk of rounds gave: for each payout, how often and a few draw lists. */
+export interface Collected {
+  mathHash: string
+  rows: { payout: number; tags: string[]; count: number; stories: number[][] }[]
+}
+
 export interface TaskResult {
   tally: Tally
   mathHash: string
@@ -181,6 +222,10 @@ export interface Simulator {
   cancel(id: string): void
   wait(id: string): Promise<Run>
   play(request: ScenarioRequest): Promise<ScenarioResult>
+  /** Plays the game and groups the rounds by payout. Weights are how often each was seen. */
+  buildTable(request: TableRequest): Promise<OutcomeTable>
+  /** Replays every story of the table through the game code. Returns what does not match. */
+  verifyTable(table: OutcomeTable): Promise<string[]>
   close(): Promise<void>
 }
 

@@ -12,6 +12,7 @@ import {
   stakeFor,
 } from './round.ts'
 import { sha256 } from './sources.ts'
+import { checkTable } from './tables.ts'
 import type {
   ActRequest,
   Amounts,
@@ -19,6 +20,7 @@ import type {
   Applied,
   Engine,
   EngineOptions,
+  OutcomeTable,
   PendingCall,
   PlayerId,
   RequestIdentity,
@@ -51,6 +53,19 @@ export function createEngine(options: EngineOptions): Engine {
     throw new Error('Game ids must be unique')
   }
   options.games.forEach(checkGame)
+  const tables = new Map<string, OutcomeTable>()
+  for (const table of options.tables ?? []) {
+    const game = games.get(table.gameId)
+    if (!game) {
+      throw new Error(`The table is for an unknown game ${table.gameId}`)
+    }
+    checkTable(game, table)
+    tables.set(JSON.stringify([table.gameId, table.mode]), table)
+  }
+
+  function tableFor(gameId: string, mode: string): OutcomeTable | undefined {
+    return tables.get(JSON.stringify([gameId, mode]))
+  }
 
   function findGame(gameId: string): AnyGame {
     const game = games.get(gameId)
@@ -250,7 +265,8 @@ export function createEngine(options: EngineOptions): Engine {
       input: request.input,
     })
     const { seed, proof } = await random({ gameId: game.id, roundId, players })
-    const empty = newSnapshot(game, setup, Buffer.from(seed).toString('hex'))
+    const table = tableFor(game.id, mode)
+    const empty = newSnapshot(game, setup, Buffer.from(seed).toString('hex'), table)
     const now = clock()
     const stakes = openingStakes(game, empty, now)
     const context = { roundId, requestId, currency }
@@ -261,7 +277,7 @@ export function createEngine(options: EngineOptions): Engine {
 
     let applied: Applied
     try {
-      applied = applyStart(game, empty, stakes, now)
+      applied = applyStart(game, empty, stakes, now, table)
     } catch (error) {
       await abandon(debits)
       throw error

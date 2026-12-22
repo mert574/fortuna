@@ -16,6 +16,9 @@ import type { BlackjackPublic } from '../src/blackjack/types.ts'
 import { dice } from '../src/dice/game.ts'
 import { cascade, evaluateWays } from '../src/kits/reels.ts'
 import { mines } from '../src/mines/game.ts'
+import { slot } from '../src/slot/game.ts'
+import { slotMath } from '../src/slot/math.ts'
+import type { SlotPublic } from '../src/slot/types.ts'
 import type { MinesSecret } from '../src/mines/types.ts'
 
 const START_BALANCE = 1_000_000n
@@ -236,5 +239,17 @@ describe('reels', () => {
     expect(next[0]).toEqual(['F', 'F', 'B'])
     expect(next[1]).toEqual(['F', 'C', 'C'])
     expect(next[3]).toEqual(['B', 'B', 'B'])
+  })
+})
+
+describe('slot board size', () => {
+  test('takes the number of rows from the math', async () => {
+    const { options } = setUp()
+    const shorter = { ...slot, math: { ...slotMath, rows: 3 } }
+    const engine = createEngine({ ...options, games: [shorter] })
+
+    const round = await engine.start({ ...request('slots'), mode: 'base' })
+
+    expect((round.public as SlotPublic).board[0]).toHaveLength(3)
   })
 })
